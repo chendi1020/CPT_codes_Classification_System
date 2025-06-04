@@ -49,7 +49,7 @@ Assign an integer score from 1 to 5 indicating how similar the two procedure des
 </description_similarity_score>
 
 <service_line_match_score>
-Assign an integer score from 1 to 3 indicating how likely the two procedures belong to the same service line, using the following scale:
+Assign an integer score from 1 to 3 indicating the likelihood that the two procedures belong to the same service line, using the following scale:
 1 = different service lines;
 2 = possibly the same service line;
 3 = same service line
@@ -107,18 +107,23 @@ def apply_run_claude(row):
         return (None, None, None, None)
 
 # %%
-input_test = input.head(10).copy()
-input_test.loc[:, ['description_similarity_score', 
+#input_test = input.head(10).copy()
+output = input.copy()
+output[['description_similarity_score', 
        'service_line_match_score',
        'most_likely_service_line_A',
-       'most_likely_service_line_B']] = input_test.apply(apply_run_claude, axis=1, result_type='expand')
+       'most_likely_service_line_B']] = output.apply(apply_run_claude, axis=1, result_type='expand')
 
 # %%
 # create a flag for if the service lines match and if it matches the input service line
-input_test['service_lines_match_correct'] = input_test.apply(
+output['service_lines_match_correct'] = output.apply(
     lambda row: 1 if row['most_likely_service_line_A'] == row['most_likely_service_line_B'] and 
     row['service_line'] == row['most_likely_service_line_A']
     else 0, axis=1)
 
 # %%
-input_test.to_csv(os.path.join(os.getcwd(), "output", "procedure_descriptions_AI_review.csv"), index=False)
+output.to_csv(os.path.join(os.getcwd(), "output", "procedure_descriptions_AI_review.csv"), index=False)
+# %%
+output.to_csv(os.path.join(os.getcwd(), "output", "procedure_descriptions_AI_review_v2.csv"), index=False,
+              encoding = 'cp1252')
+
