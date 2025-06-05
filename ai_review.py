@@ -5,6 +5,7 @@ import boto3
 from boto3 import session
 print(boto3.__version__) # needs to be 1.34.131 or later
 import json
+from datetime import datetime
 
 # %%
 # Initiate a bedrock session
@@ -22,9 +23,9 @@ input = pd.read_csv(os.path.join(os.getcwd(), "input", "procedure_descriptions.c
 # rename columns
 input.rename(columns={
     'Current Description': 'description_A',
-    'Codebook Description': 'description_B',
-    'service_line': 'service_line'
+    'Codebook Description': 'description_B'
 }, inplace=True)
+input['service_line'] = input['service_line'].str.strip()
 service_lines = input['service_line'].unique().tolist()
 print(service_lines)
 
@@ -122,8 +123,12 @@ output['service_lines_match_correct'] = output.apply(
     else 0, axis=1)
 
 # %%
-output.to_csv(os.path.join(os.getcwd(), "output", "procedure_descriptions_AI_review.csv"), index=False)
+#output.to_csv(os.path.join(os.getcwd(), "output", "procedure_descriptions_AI_review.csv"), index=False)
 # %%
-output.to_csv(os.path.join(os.getcwd(), "output", "procedure_descriptions_AI_review_v2.csv"), index=False,
+# add datestamp to the output file name
+today = datetime.now().strftime("%Y-%m-%d")
+output.to_csv(os.path.join(os.getcwd(), "output", f"procedure_descriptions_AI_review_{today}.csv"), index=False,
               encoding = 'cp1252')
 
+
+# %%
