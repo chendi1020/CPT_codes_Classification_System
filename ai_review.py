@@ -25,7 +25,9 @@ input.rename(columns={
     'Current Description': 'description_A',
     'Codebook Description': 'description_B'
 }, inplace=True)
+# some service lines have trailing spaces - remove
 input['service_line'] = input['service_line'].str.strip()
+# get list of unique service lines
 service_lines = input['service_line'].unique().tolist()
 print(service_lines)
 
@@ -67,6 +69,7 @@ Select the service line that the second procedure description most likely belong
 <service_lines>{service_lines}</service_lines>"""
 
 # %%
+# function for calling Claude API
 def run_claude(desc_A, desc_B):
     instructions = f"""Here is the first procedure description: <description_A>{desc_A}</description_A>.
     Here is the second procedure description: <description_B>{desc_B}</description_B>."""
@@ -75,7 +78,7 @@ def run_claude(desc_A, desc_B):
         {"role": "user", 
          "content": [{"text": instructions}]},
         {"role": "assistant", 
-         "content": [{"text": "{"}]
+         "content": [{"text": "{"}] # initialize the JSON response to avoid preamble
         }]
     
     response = bedrock_runtime.converse(
@@ -93,13 +96,14 @@ def run_claude(desc_A, desc_B):
     response_text = response['output']['message']['content'][0]['text']
     print(response_text)
 
+    # convert response text to JSON object
     json_output = json.loads("{" + response_text[:response_text.rfind("}") + 1])
 
     return json_output['description_similarity_score'], json_output['service_line_match_score'], \
               json_output['most_likely_service_line_A'], json_output['most_likely_service_line_B']
 
 # %%
-# Run run_claude on each row and store outputs in new columns
+# function to run run_claude on each row of input file
 def apply_run_claude(row):
     try:
         return run_claude(row['description_A'], row['description_B'])
@@ -123,12 +127,8 @@ output['service_lines_match_correct'] = output.apply(
     else 0, axis=1)
 
 # %%
-#output.to_csv(os.path.join(os.getcwd(), "output", "procedure_descriptions_AI_review.csv"), index=False)
-# %%
-# add datestamp to the output file name
+# add datestamp to output file name
 today = datetime.now().strftime("%Y-%m-%d")
 output.to_csv(os.path.join(os.getcwd(), "output", f"procedure_descriptions_AI_review_{today}.csv"), index=False,
               encoding = 'cp1252')
 
-
-# %%
