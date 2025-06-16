@@ -132,3 +132,53 @@ today = datetime.now().strftime("%Y-%m-%d")
 output.to_csv(os.path.join(os.getcwd(), "output", f"procedure_descriptions_AI_review_{today}.csv"), index=False,
               encoding = 'cp1252')
 
+
+
+
+
+# %%
+# re-run the above process using the long AMA codebook description as description_B
+# this new input contains the AI output from the above run, plus the long AMA codebook description
+input_new = pd.read_csv(os.path.join(os.getcwd(), "input", "AI_Ouput_Round1_longdescrip.csv"),
+                    encoding = 'cp1252')
+
+# check that proc_code is unique in each row
+assert input_new['proc_code'].nunique() == len(input_new)
+
+# keep only the columns needed for the claude_run
+output_new = input_new[['proc_code', 
+                        'original description', 
+                        'LONG AMA CODEBOOK']].copy()
+
+# %%
+# rename columns
+output_new.rename(columns={
+    'original description': 'description_A',
+    'LONG AMA CODEBOOK': 'description_B'
+}, inplace=True)
+
+
+# %%
+output_new[['description_similarity_score_long', 
+       'service_line_match_score_long',
+       'most_likely_service_line_A',
+       'most likely service line long AMA codebook description']] = output_new.apply(apply_run_claude, axis=1, result_type='expand')
+
+# %%
+# combine outputs together
+output_combined = input_new.merge(output_new[['proc_code',
+                                              'description_similarity_score_long',
+                                              'service_line_match_score_long',
+                                              'most likely service line long AMA codebook description']], 
+                                              on ='proc_code', how='left', validate='one_to_one')
+
+output_combined['service_lines_match_correct_long'] = output_combined.apply(
+    lambda row: 1 if row['most likely service line original'] == row['most likely service line long AMA codebook description'] and 
+    row['original service line'] == row['most likely service line original']
+    else 0, axis=1)
+
+# %%
+# add datestamp to output file name
+today = datetime.now().strftime("%Y-%m-%d")
+output_combined.to_csv(os.path.join(os.getcwd(), "output", f"procedure_descriptions_AI_review_{today}.csv"), index=False,
+              encoding = 'cp1252')
