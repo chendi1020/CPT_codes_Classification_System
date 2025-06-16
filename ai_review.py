@@ -97,7 +97,7 @@ def run_claude(desc_A, desc_B):
     print(response_text)
 
     # convert response text to JSON object
-    json_output = json.loads("{" + response_text[:response_text.rfind("}") + 1])
+    json_output = json.loads("{" + response_text.split("}", 1)[0] + "}")
 
     return json_output['description_similarity_score'], json_output['service_line_match_score'], \
               json_output['most_likely_service_line_A'], json_output['most_likely_service_line_B']
