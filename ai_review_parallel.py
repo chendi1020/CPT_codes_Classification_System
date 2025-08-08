@@ -335,7 +335,7 @@ def quick_comparison_test(input, n_records=5):
     # Parallel version  
     logger.info("\n2. Parallel processing:")
     start = time.time()
-    parallel_results = apply_run_claude_parallel(test_df, max_workers=6)
+    parallel_results = apply_run_claude_parallel(test_df, max_workers=12)
     parallel_time = time.time() - start
     logger.info(f"Parallel time: {parallel_time:.2f} seconds")
     
@@ -351,7 +351,7 @@ if __name__ == "__main__":
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     input_df = get_input_data()
     quick_comparison_test(input_df, 50)
-    add_group_parallel_simple(input_df.head(50).copy(), "parallel_aws", max_workers=6)
+    add_group_parallel_simple(input_df.head(50).copy(), "parallel_aws", max_workers=12)
     s3_log_key = f"logs/medical_coding_processing_{timestamp}.log"
     logger.info(f"Uploading log file to S3: s3://test-ssh-python/{s3_log_key}")
     s3 = boto3.client('s3')
