@@ -22,8 +22,9 @@ def read_xlsx_s3(object_key,bucket_name= "test-ssh-python"):
 #     region_name = "us-east-1"
 # )
 bedrock_runtime = boto3.client("bedrock-runtime",
-                            aws_access_key_id = Access_key_ID,
-                            aws_secret_access_key = Secret_access_key)
+                               region_name = "us-east-1",
+                               aws_access_key_id = Access_key_ID,
+                               aws_secret_access_key = Secret_access_key)
 
 
 complete_list = pd.read_excel(read_xlsx_s3(object_key="input/Consolidated Code list.xlsx"), sheet_name="Consolidated Code List",
@@ -142,7 +143,7 @@ def add_group(output,suffix):
 
 
 if __name__ =="__main__":
-    add_group(input.head(3).copy(), "test")
+    add_group(input.head(2).copy(), "aws")
 
 
 
