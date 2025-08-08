@@ -119,7 +119,7 @@ def apply_run_claude(row):
 
 def test_run(n_rcd = 10):
     starttime = datetime.now()
-    output = input.head(n_rcd).copy() #input[input["CPT Code"].isin(['29883','47563'])].copy()
+    output = input.head(n_rcd).copy() 
     output[['outpatient_classification',
             'multiple_outpatient_classification']] = output.apply(apply_run_claude, axis=1, result_type='expand')
     endtime = datetime.now()
