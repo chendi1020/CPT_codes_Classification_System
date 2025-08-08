@@ -17,11 +17,11 @@ def read_xlsx_s3(object_key,bucket_name= "test-ssh-python"):
 # Initiate a bedrock session
 # Call Bedrock service via Boto3
 # NOTE: Need to update the credential info in the ~/.aws/credentials every day
-sess = boto3.session.Session(
-    profile_name = "bedrock-poc",
-    region_name = "us-east-1"
-)
-bedrock_runtime = sess.client("bedrock-runtime",
+# sess = boto3.session.Session(
+#     profile_name = "bedrock-poc",
+#     region_name = "us-east-1"
+# )
+bedrock_runtime = boto3.client("bedrock-runtime",
                             aws_access_key_id = Access_key_ID,
                             aws_secret_access_key = Secret_access_key)
 
