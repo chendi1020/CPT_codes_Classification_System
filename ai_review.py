@@ -1,5 +1,4 @@
 # %%
-
 import os
 import pandas as pd
 import boto3
@@ -7,7 +6,7 @@ from boto3 import session
 print(boto3.__version__) # needs to be 1.34.131 or later
 import json
 from datetime import datetime
-
+from secret_config import Secret_access_key, Access_key_ID
 # %%
 # Initiate a bedrock session
 # Call Bedrock service via Boto3
@@ -16,7 +15,9 @@ sess = session.Session(
     profile_name = "bedrock-poc",
     region_name = "us-east-1"
 )
-bedrock_runtime = sess.client("bedrock-runtime")
+bedrock_runtime = sess.client("bedrock-runtime",
+                              aws_access_key_id = Access_key_ID,
+                    aws_secret_access_key = Secret_access_key)
 
 # %%
 complete_list = pd.read_excel(os.path.join(os.getcwd(), "input", "Consolidated Code list.xlsx"), sheet_name="Consolidated Code List",
@@ -108,21 +109,75 @@ def apply_run_claude(row):
         print(f"Error: {e}")
         return (None, None)
 
-#%%
-len(input)
 
 # %%
 #input_test = input.head(10).copy()
-
-output = input[input["CPT Code"].isin(['29883','47563'])].copy()
-#output = input.copy()
+starttime = datetime.now()
+output = input.head(1).copy() #input[input["CPT Code"].isin(['29883','47563'])].copy()
 output[['outpatient_classification',
-       'multiple_outpatient_classification']] = output.apply(apply_run_claude, axis=1, result_type='expand')
+        'multiple_outpatient_classification']] = output.apply(apply_run_claude, axis=1, result_type='expand')
+endtime = datetime.now()
+seconds = endtime - starttime
+print(f"Time taken for test run: {seconds.total_seconds()} seconds")
 
-
-print(output)
 # %%
-# add datestamp to output file name
-today = datetime.now().strftime("%Y-%m-%d")
-output.to_excel(os.path.join(os.getcwd(), "output", f"procedure_service_line_group_AI_review_{today}.csv"), index=False)
+# Calculate the midpoint
+half_len = len(input) // 3
 
+# %%
+
+# Split the DataFrame into two halves
+df_first = input.iloc[:1400].copy()
+df_first_fourth = input.iloc[1400:half_len].copy()
+df_rest = input.iloc[half_len:].copy()
+# output = input.copy()
+
+def add_group(output,suffix):
+    try:
+        output[['outpatient_classification',
+            'multiple_outpatient_classification']] = output.apply(apply_run_claude, axis=1, result_type='expand')
+
+        today = datetime.now().strftime("%Y-%m-%d")
+        output.to_excel(os.path.join(os.getcwd(), "output", f"procedure_service_line_group_AI_review_{today}_{suffix}.xlsx"), index=False)
+    except Exception as e:
+        print(f"Error during processing: {e}")
+        today = datetime.now().strftime("%Y-%m-%d")
+        output.to_excel(os.path.join(os.getcwd(), "output", f"procedure_service_line_group_AI_review_error_{today}_{suffix}.xlsx"), index=False)
+
+# %%
+add_group(input.head(3).copy(), "test")
+
+
+
+# %%
+add_group(df_first.copy(), "1")
+# %%
+add_group(df_first_fourth.copy(), "2")
+# add_group(df_first_fourth.head(5), "test1")
+# %%
+df_rest1 = df_rest[:5000].copy()
+df_rest2 = df_rest[5000:].copy()
+
+# %%
+add_group(df_rest1.copy(), "3")
+# %%
+add_group(df_rest2.copy(), "4")
+# %%
+# combine all the output files into one
+output_f = pd.DataFrame()
+for file in os.listdir(os.path.join(os.getcwd(), "output")):
+    if file.startswith("procedure_service_line_group_AI_review_") and file.endswith(".xlsx"):
+        print(f"Reading file: {file}")
+        df = pd.read_excel(os.path.join(os.getcwd(), "output", file))
+        output_f = pd.concat([output_f, df], ignore_index=True)
+# %%
+len(output_f)
+# %%
+output_f = output_f.sort_values(by='CPT Code').reset_index(drop=True)
+output_f.to_excel(os.path.join(os.getcwd(), "output", "procedure_service_line_group_AI_review_combined.xlsx"), index=False)
+# %%
+complete_list_add = complete_list.merge(output_f[['CPT Code','outpatient_classification',
+       'multiple_outpatient_classification']],on='CPT Code', how='left')
+# %%
+complete_list_add.to_excel(os.path.join(os.getcwd(), "output", "Consolidated Code list with AI review result.xlsx"), index=False)
+# %%
