@@ -158,7 +158,7 @@ def add_group(output,suffix):
 
 # Enhanced run_claude with retry logic
 def run_claude_with_retry(cpt_code, desc_long, max_retries=3):
-    """Enhanced version of your run_claude with retry logic"""
+    """Enhanced version of run_claude with retry logic"""
     
     instructions = f"""Here is the CPT code: <cpt_code>{cpt_code}</cpt_code>. 
     Here is the long procedure description: <long_description>{desc_long}</long_description>.
@@ -208,10 +208,10 @@ def process_single_row(row_data):
 
 def apply_run_claude_parallel(df, max_workers=6, progress_interval=5):
     """
-    Parallel version of your apply_run_claude function
+    Parallel version of the apply_run_claude function
     
     Args:
-        df: Your DataFrame 
+        df: DataFrame 
         max_workers: Number of concurrent API calls (6-10 recommended for Bedrock)
         progress_interval: How often to show progress updates
     
@@ -262,10 +262,10 @@ def apply_run_claude_parallel(df, max_workers=6, progress_interval=5):
     
     return outpatient_results, multiple_results
 
-# SIMPLE REPLACEMENT: Just change your add_group function to this:
+
 def add_group_parallel_simple(output, suffix, max_workers=6):
     """
-    Drop-in replacement for your add_group function with parallel processing
+    Drop-in replacement for add_group function with parallel processing
     """
     try:
         logger.info(f"Starting parallel processing of {len(output)} medical codes...")
@@ -277,7 +277,7 @@ def add_group_parallel_simple(output, suffix, max_workers=6):
         output['outpatient_classification'] = outpatient_class
         output['multiple_outpatient_classification'] = multiple_class
 
-        # Save and upload (same as your original code)
+        # Save and upload (same as the original code)
         today = datetime.now().strftime("%Y-%m-%d")
         filename = f"procedure_service_line_group_AI_review_{today}_{suffix}.xlsx"
         output.to_excel(filename, index=False)
@@ -295,12 +295,12 @@ def add_group_parallel_simple(output, suffix, max_workers=6):
         output.to_excel(filename, index=False)
         s3.upload_file(filename, "test-ssh-python", filename)
 
-# SIMPLE REPLACEMENT: Change your test_run function to this:
+
 def test_run_parallel_simple(n_rcd=10, max_workers=4):
-    """Parallel version of your test_run function"""
+    """Parallel version of the test_run function"""
     starttime = datetime.now()
     
-    # Use your existing input DataFrame
+    # Use existing input DataFrame
     output = input.head(n_rcd).copy() 
     
     # Replace the serial apply with parallel version
@@ -325,7 +325,7 @@ def quick_comparison_test(input, n_records=5):
     
     logger.info(f"=== Performance Comparison ({n_records} records) ===")
     
-    # Serial version (your original)
+    # Serial version (original)
     logger.info("\n1. Serial processing:")
     start = time.time()
     serial_results = test_df.apply(apply_run_claude, axis=1, result_type='expand')
