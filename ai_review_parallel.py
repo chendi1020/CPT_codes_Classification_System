@@ -8,7 +8,7 @@ from secret_config import Secret_access_key, Access_key_ID
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import time
 import logging
-
+import argparse
 
 # =================================================================
 # LOGGING CONFIGURATION
@@ -206,7 +206,7 @@ def process_single_row(row_data):
         logger.warning(f"Error processing row {index}: {e}")
         return index, None, None
 
-def apply_run_claude_parallel(df, max_workers=6, progress_interval=5):
+def apply_run_claude_parallel(df, max_workers=12, progress_interval=5):
     """
     Parallel version of the apply_run_claude function
     
@@ -263,7 +263,7 @@ def apply_run_claude_parallel(df, max_workers=6, progress_interval=5):
     return outpatient_results, multiple_results
 
 
-def add_group_parallel_simple(output, suffix, max_workers=6):
+def add_group_parallel_simple(output, suffix, max_workers=12):
     """
     Drop-in replacement for add_group function with parallel processing
     """
@@ -296,7 +296,7 @@ def add_group_parallel_simple(output, suffix, max_workers=6):
         s3.upload_file(filename, "test-ssh-python", filename)
 
 
-def test_run_parallel_simple(n_rcd=10, max_workers=4):
+def test_run_parallel_simple(n_rcd=10, max_workers=12):
     """Parallel version of the test_run function"""
     starttime = datetime.now()
     
@@ -318,7 +318,7 @@ def test_run_parallel_simple(n_rcd=10, max_workers=4):
 
 
 # QUICK PERFORMANCE TEST
-def quick_comparison_test(input, n_records=5):
+def quick_comparison_test(input, max_workers=12, n_records=5):
     """Quick test to compare serial vs parallel performance"""
     
     test_df = input.head(n_records).copy()
@@ -335,7 +335,7 @@ def quick_comparison_test(input, n_records=5):
     # Parallel version  
     logger.info("\n2. Parallel processing:")
     start = time.time()
-    parallel_results = apply_run_claude_parallel(test_df, max_workers=12)
+    apply_run_claude_parallel(test_df, max_workers=max_workers)
     parallel_time = time.time() - start
     logger.info(f"Parallel time: {parallel_time:.2f} seconds")
     
@@ -347,13 +347,75 @@ def quick_comparison_test(input, n_records=5):
 
 
 
+
+def parse_arguments():
+    """Parse command line arguments"""
+    parser = argparse.ArgumentParser(
+        description='Medical Coding Processing with AWS Bedrock',
+        formatter_class=argparse.ArgumentDefaultsHelpFormatter
+    )
+    
+    parser.add_argument(
+        '--records', '-r',
+        type=int,
+        default=50,
+        help='Number of records to process for testing'
+    )
+    
+    parser.add_argument(
+        '--max-workers', '-w',
+        type=int,
+        default=12,
+        help='Maximum number of parallel workers for API calls'
+    )
+    
+    parser.add_argument(
+        '--comparison-test', '-c',
+        action='store_true',
+        help='Run performance comparison test between serial and parallel processing'
+    )
+    
+    parser.add_argument(
+        '--full-processing', '-f',
+        action='store_true',
+        default=False,
+        help='Process all records (not just the test subset)'
+    )
+    
+    return parser.parse_args()
+
+
+
+            
 if __name__ == "__main__":
+    # Parse command line arguments
+    args = parse_arguments()
+    
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    logger.info(f"Configuration: records={args.records}, max_workers={args.max_workers}")
+    
+    # Load input data
     input_df = get_input_data()
-    quick_comparison_test(input_df, 50)
-    add_group_parallel_simple(input_df.head(50).copy(), "parallel_aws", max_workers=12)
+    logger.info(f"Total records available: {len(input_df)}")
+    
+    # Run comparison test if requested
+    if args.comparison_test:
+        quick_comparison_test(input_df, args.max_workers, args.records)
+    
+    # Process records
+    if args.full_processing:
+        logger.info("Processing ALL records...")
+        add_group_parallel_simple(input_df, "parallel_aws_full", max_workers=args.max_workers)
+    else:
+        logger.info(f"Processing {args.records} records for testing...")
+        add_group_parallel_simple(
+            input_df.head(args.records).copy(), 
+            f"parallel_aws_test_{args.records}", 
+            max_workers=args.max_workers
+        )
+    
+    # Upload log file
     s3_log_key = f"logs/medical_coding_processing_{timestamp}.log"
     logger.info(f"Uploading log file to S3: s3://test-ssh-python/{s3_log_key}")
     s3 = boto3.client('s3')
     s3.upload_file(logger.log_filename, "test-ssh-python", s3_log_key)
-            
