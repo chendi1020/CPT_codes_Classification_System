@@ -257,7 +257,7 @@ def assess_all_categories(cpt_code, desc_long):
             
             # Store results using category names
             category_name = category_names[category_num]
-            results[category_name] = is_likely
+            results[category_name] = 1 if is_likely else 0
             
             # Small delay between category assessments for the same CPT code
             time.sleep(0.1)
@@ -314,6 +314,7 @@ def process_single_row_fixed(row_data):
         null_results = {}
         for category_name in category_names.values():
             null_results[category_name] = None
+        null_results['other_classification'] = None
         null_results['multiple_outpatient_classification'] = None
         return index, null_results
 
@@ -351,7 +352,7 @@ def apply_run_claude_parallel(df, max_workers=4, progress_interval=5, request_de
     row_data = [(idx, row['CPT Code'], row['Long']) for idx, row in df_reset.iterrows()]
     
     # Initialize result dictionary for all columns (7 likelihood + 1 classification)
-    all_column_names = list(category_names.values()) + ['multiple_outpatient_classification']
+    all_column_names = list(category_names.values()) + ['other_classification','multiple_outpatient_classification']
     
     results = {col: [None] * len(df_reset) for col in all_column_names}
     
