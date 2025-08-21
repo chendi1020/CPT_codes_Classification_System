@@ -269,9 +269,12 @@ def assess_all_categories(cpt_code, desc_long):
     
     # Calculate multiple_outpatient_classification: 1 if any category is True, 0 otherwise
     true_categories = [val for val in results.values() if val is True]
-    multiple_outpatient_classification = 1 if len(true_categories) > 0 else 0
+    multiple_outpatient_classification = 1 if len(true_categories) > 1 else 0
     
-    # Add the multiple classification result
+    other_classification = 1 if len(true_categories) == 0 else 0
+    
+    # Add the other and multiple classification result
+    results['other_classification'] = other_classification
     results['multiple_outpatient_classification'] = multiple_outpatient_classification
     
     return results
@@ -291,7 +294,9 @@ def apply_run_claude(row):
         null_results = {}
         for category_name in category_names.values():
             null_results[category_name] = None
+        null_results['other_classification'] = None
         null_results['multiple_outpatient_classification'] = None
+        
         return null_results
 
 
