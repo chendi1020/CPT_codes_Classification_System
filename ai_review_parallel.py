@@ -238,12 +238,15 @@ def apply_run_claude_parallel(df, max_workers=4, progress_interval=5, request_de
     logger.info(f"Processing {len(df)} rows with {max_workers} parallel workers...")
     logger.info(f"Rate limiting: {request_delay}s delay between request submissions")
     
-    # Prepare data for parallel processing
-    row_data = [(idx, row['CPT Code'], row['Long']) for idx, row in df.iterrows()]
+    # Reset the DataFrame index to ensure sequential indices starting from 0
+    df_reset = df.reset_index(drop=True)
+    
+    # Prepare data for parallel processing using reset indices
+    row_data = [(idx, row['CPT Code'], row['Long']) for idx, row in df_reset.iterrows()]
     
     # Initialize result arrays
-    outpatient_results = [None] * len(df)
-    multiple_results = [None] * len(df)
+    outpatient_results = [None] * len(df_reset)
+    multiple_results = [None] * len(df_reset)
     
     start_time = time.time()
     completed = 0
@@ -269,25 +272,28 @@ def apply_run_claude_parallel(df, max_workers=4, progress_interval=5, request_de
             index, outpatient_class, multiple_class = future.result()
             
             # Store results in correct position
-            outpatient_results[index] = outpatient_class
-            multiple_results[index] = multiple_class
+            if 0 <= index < len(outpatient_results):
+                outpatient_results[index] = outpatient_class
+                multiple_results[index] = multiple_class
+            else:
+                logger.error(f"Index {index} out of range for results list of length {len(outpatient_results)}")
             
             completed += 1
             
             # Show progress
-            if completed % progress_interval == 0 or completed == len(df):
+            if completed % progress_interval == 0 or completed == len(df_reset):
                 elapsed = time.time() - start_time
                 rate = completed / elapsed if elapsed > 0 else 0
-                remaining_time = (len(df) - completed) / rate if rate > 0 else 0
+                remaining_time = (len(df_reset) - completed) / rate if rate > 0 else 0
                 
-                logger.info(f"Progress: {completed}/{len(df)} ({completed/len(df)*100:.1f}%) "
+                logger.info(f"Progress: {completed}/{len(df_reset)} ({completed/len(df_reset)*100:.1f}%) "
                       f"- Rate: {rate:.1f} calls/sec - ETA: {remaining_time:.0f}s")
     
     total_time = time.time() - start_time
     success_count = sum(1 for x in outpatient_results if x is not None)
     
-    logger.info(f"Completed! {success_count}/{len(df)} successful in {total_time:.1f}s "
-          f"({len(df)/total_time:.1f} rows/sec)")
+    logger.info(f"Completed! {success_count}/{len(df_reset)} successful in {total_time:.1f}s "
+          f"({len(df_reset)/total_time:.1f} rows/sec)")
     
     return outpatient_results, multiple_results
 
@@ -296,6 +302,9 @@ def add_group_parallel_simple(output, suffix, max_workers=4, request_delay=0.1):
     """
     Drop-in replacement for add_group function with parallel processing
     """
+    # Initialize S3 client outside try block to avoid UnboundLocalError
+    s3 = boto3.client('s3')
+    
     try:
         logger.info(f"Starting parallel processing of {len(output)} medical codes...")
         
@@ -313,7 +322,6 @@ def add_group_parallel_simple(output, suffix, max_workers=4, request_delay=0.1):
         filename = f"procedure_service_line_group_AI_review_{today}_{suffix}.xlsx"
         output.to_excel(filename, index=False)
         
-        s3 = boto3.client('s3')
         s3.upload_file(filename, "test-ssh-python", filename)
         
         logger.info(f"Successfully saved {filename} and uploaded to S3")
@@ -321,10 +329,14 @@ def add_group_parallel_simple(output, suffix, max_workers=4, request_delay=0.1):
     except Exception as e:
         logger.warning(f"Error during processing: {e}")
         # Save partial results if there's an error
-        today = datetime.now().strftime("%Y-%m-%d")
-        filename = f"procedure_service_line_group_AI_review_{today}_{suffix}_partial.xlsx"
-        output.to_excel(filename, index=False)
-        s3.upload_file(filename, "test-ssh-python", filename)
+        try:
+            today = datetime.now().strftime("%Y-%m-%d")
+            filename = f"procedure_service_line_group_AI_review_{today}_{suffix}_partial.xlsx"
+            output.to_excel(filename, index=False)
+            s3.upload_file(filename, "test-ssh-python", filename)
+            logger.info(f"Saved partial results to {filename}")
+        except Exception as save_error:
+            logger.error(f"Failed to save partial results: {save_error}")
 
 
 def test_run_parallel_simple(n_rcd=10, max_workers=4):
