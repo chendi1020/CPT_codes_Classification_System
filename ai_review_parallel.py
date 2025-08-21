@@ -10,6 +10,7 @@ import time
 import logging
 import argparse
 
+
 # =================================================================
 # LOGGING CONFIGURATION
 # =================================================================
@@ -157,8 +158,8 @@ def add_group(output,suffix):
 
 
 # Enhanced run_claude with retry logic
-def run_claude_with_retry(cpt_code, desc_long, max_retries=3):
-    """Enhanced version of run_claude with retry logic"""
+def run_claude_with_retry(cpt_code, desc_long, max_retries=5):
+    """Enhanced version of run_claude with retry logic and better error handling"""
     
     instructions = f"""Here is the CPT code: <cpt_code>{cpt_code}</cpt_code>. 
     Here is the long procedure description: <long_description>{desc_long}</long_description>.
@@ -189,11 +190,26 @@ def run_claude_with_retry(cpt_code, desc_long, max_retries=3):
             return json_output['outpatient_classification'], json_output['multiple_outpatient_classification']
             
         except Exception as e:
-            logger.warning(f"Attempt {attempt + 1} failed for CPT {cpt_code}: {e}")
-            if attempt < max_retries - 1:
-                time.sleep(1 * (attempt + 1))  # Simple backoff
+            error_str = str(e)
+            
+            # Handle specific AWS errors with longer delays
+            if "ServiceUnavailableException" in error_str or "Too many connections" in error_str:
+                wait_time = (2 ** attempt) + 2  # Exponential backoff starting at 3 seconds
+                logger.warning(f"Connection limit hit for CPT {cpt_code}, attempt {attempt + 1}/{max_retries}. Waiting {wait_time}s...")
+                time.sleep(wait_time)
+            elif "ThrottlingException" in error_str or "TooManyRequestsException" in error_str:
+                wait_time = (2 ** attempt) + 1  # Exponential backoff for throttling
+                logger.warning(f"Throttling detected for CPT {cpt_code}, attempt {attempt + 1}/{max_retries}. Waiting {wait_time}s...")
+                time.sleep(wait_time)
             else:
-                logger.warning(f"All retries failed for CPT {cpt_code}")
+                # For other errors, shorter delay
+                wait_time = 1 * (attempt + 1)
+                logger.warning(f"Attempt {attempt + 1}/{max_retries} failed for CPT {cpt_code}: {e}")
+                if attempt < max_retries - 1:
+                    time.sleep(wait_time)
+            
+            if attempt == max_retries - 1:
+                logger.error(f"All {max_retries} retries failed for CPT {cpt_code}. Final error: {e}")
                 return (None, None)
 
 def process_single_row(row_data):
@@ -206,19 +222,21 @@ def process_single_row(row_data):
         logger.warning(f"Error processing row {index}: {e}")
         return index, None, None
 
-def apply_run_claude_parallel(df, max_workers=12, progress_interval=5):
+def apply_run_claude_parallel(df, max_workers=4, progress_interval=5, request_delay=0.1):
     """
-    Parallel version of the apply_run_claude function
+    Parallel version of the apply_run_claude function with rate limiting
     
     Args:
         df: DataFrame 
-        max_workers: Number of concurrent API calls (6-10 recommended for Bedrock)
+        max_workers: Number of concurrent API calls (2-6 recommended for Bedrock)
         progress_interval: How often to show progress updates
+        request_delay: Delay between submitting requests (seconds)
     
     Returns:
         Two lists: (outpatient_classification, multiple_outpatient_classification)
     """
     logger.info(f"Processing {len(df)} rows with {max_workers} parallel workers...")
+    logger.info(f"Rate limiting: {request_delay}s delay between request submissions")
     
     # Prepare data for parallel processing
     row_data = [(idx, row['CPT Code'], row['Long']) for idx, row in df.iterrows()]
@@ -231,9 +249,20 @@ def apply_run_claude_parallel(df, max_workers=12, progress_interval=5):
     completed = 0
     
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
-        # Submit all tasks
-        future_to_index = {executor.submit(process_single_row, data): data[0] 
-                          for data in row_data}
+        # Submit tasks with delay to avoid overwhelming the service
+        future_to_index = {}
+        for i, data in enumerate(row_data):
+            if i > 0 and request_delay > 0:
+                time.sleep(request_delay)  # Rate limiting
+            
+            future = executor.submit(process_single_row, data)
+            future_to_index[future] = data[0]
+            
+            # Log submission progress for large batches
+            if len(row_data) > 20 and (i + 1) % 10 == 0:
+                logger.info(f"Submitted {i + 1}/{len(row_data)} requests...")
+        
+        logger.info(f"All {len(row_data)} requests submitted. Processing...")
         
         # Collect results as they complete
         for future in as_completed(future_to_index):
@@ -263,7 +292,7 @@ def apply_run_claude_parallel(df, max_workers=12, progress_interval=5):
     return outpatient_results, multiple_results
 
 
-def add_group_parallel_simple(output, suffix, max_workers=12):
+def add_group_parallel_simple(output, suffix, max_workers=4, request_delay=0.1):
     """
     Drop-in replacement for add_group function with parallel processing
     """
@@ -271,7 +300,9 @@ def add_group_parallel_simple(output, suffix, max_workers=12):
         logger.info(f"Starting parallel processing of {len(output)} medical codes...")
         
         # Use parallel processing instead of serial apply
-        outpatient_class, multiple_class = apply_run_claude_parallel(output, max_workers=max_workers)
+        outpatient_class, multiple_class = apply_run_claude_parallel(
+            output, max_workers=max_workers, request_delay=request_delay
+        )
         
         # Add results to DataFrame
         output['outpatient_classification'] = outpatient_class
@@ -296,7 +327,7 @@ def add_group_parallel_simple(output, suffix, max_workers=12):
         s3.upload_file(filename, "test-ssh-python", filename)
 
 
-def test_run_parallel_simple(n_rcd=10, max_workers=12):
+def test_run_parallel_simple(n_rcd=10, max_workers=4):
     """Parallel version of the test_run function"""
     starttime = datetime.now()
     
@@ -318,7 +349,7 @@ def test_run_parallel_simple(n_rcd=10, max_workers=12):
 
 
 # QUICK PERFORMANCE TEST
-def quick_comparison_test(input, max_workers=12, n_records=5):
+def quick_comparison_test(input, n_records=5, max_workers=4):
     """Quick test to compare serial vs parallel performance"""
     
     test_df = input.head(n_records).copy()
@@ -333,9 +364,9 @@ def quick_comparison_test(input, max_workers=12, n_records=5):
     logger.info(f"Serial time: {serial_time:.2f} seconds")
     
     # Parallel version  
-    logger.info("\n2. Parallel processing:")
+    logger.info(f"\n2. Parallel processing ({max_workers} workers):")
     start = time.time()
-    apply_run_claude_parallel(test_df, max_workers=max_workers)
+    parallel_results = apply_run_claude_parallel(test_df, max_workers=max_workers)
     parallel_time = time.time() - start
     logger.info(f"Parallel time: {parallel_time:.2f} seconds")
     
@@ -344,8 +375,6 @@ def quick_comparison_test(input, max_workers=12, n_records=5):
     logger.info(f"\nSpeedup: {speedup:.2f}x faster with parallel processing")
     
     return speedup
-
-
 
 
 def parse_arguments():
@@ -365,8 +394,8 @@ def parse_arguments():
     parser.add_argument(
         '--max-workers', '-w',
         type=int,
-        default=12,
-        help='Maximum number of parallel workers for API calls'
+        default=4,
+        help='Maximum number of parallel workers for API calls (recommended: 2-6 for Bedrock)'
     )
     
     parser.add_argument(
@@ -379,20 +408,25 @@ def parse_arguments():
         '--full-processing', '-f',
         action='store_true',
         default=False,
-        help='Process all records (not just the test subset)'
+        help='Process all records (not just the test subset). Default: False - processes only test records'
+    )
+    
+    parser.add_argument(
+        '--request-delay',
+        type=float,
+        default=0.1,
+        help='Delay between API request submissions in seconds (helps avoid connection limits)'
     )
     
     return parser.parse_args()
 
 
-
-            
 if __name__ == "__main__":
     # Parse command line arguments
     args = parse_arguments()
     
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    logger.info(f"Configuration: records={args.records}, max_workers={args.max_workers}")
+    logger.info(f"Configuration: records={args.records}, max_workers={args.max_workers}, request_delay={args.request_delay}s")
     
     # Load input data
     input_df = get_input_data()
@@ -400,18 +434,24 @@ if __name__ == "__main__":
     
     # Run comparison test if requested
     if args.comparison_test:
-        quick_comparison_test(input_df, args.max_workers, args.records)
+        quick_comparison_test(input_df, args.records, args.max_workers)
     
     # Process records
     if args.full_processing:
         logger.info("Processing ALL records...")
-        add_group_parallel_simple(input_df, "parallel_aws_full", max_workers=args.max_workers)
+        add_group_parallel_simple(
+            input_df, 
+            "parallel_aws_full", 
+            max_workers=args.max_workers,
+            request_delay=args.request_delay
+        )
     else:
         logger.info(f"Processing {args.records} records for testing...")
         add_group_parallel_simple(
             input_df.head(args.records).copy(), 
             f"parallel_aws_test_{args.records}", 
-            max_workers=args.max_workers
+            max_workers=args.max_workers,
+            request_delay=args.request_delay
         )
     
     # Upload log file
