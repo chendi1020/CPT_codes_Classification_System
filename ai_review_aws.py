@@ -268,7 +268,7 @@ def assess_all_categories(cpt_code, desc_long):
             results[category_name] = None
     
     # Calculate multiple_outpatient_classification: 1 if any category is True, 0 otherwise
-    true_categories = [val for val in results.values() if val is True]
+    true_categories = [val for val in results.values() if val ==1]
     multiple_outpatient_classification = 1 if len(true_categories) > 1 else 0
     
     other_classification = 1 if len(true_categories) == 0 else 0
