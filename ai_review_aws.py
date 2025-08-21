@@ -65,6 +65,10 @@ def setup_logging(log_level=logging.INFO):
 logger = setup_logging()
 
 
+# =================================================================
+# AWS CONFIGURATION
+# =================================================================
+
 # read xlsx from S3
 def read_xlsx_s3(object_key,bucket_name= "test-ssh-python"):
     s3 = boto3.client('s3')
@@ -73,15 +77,17 @@ def read_xlsx_s3(object_key,bucket_name= "test-ssh-python"):
     return io.BytesIO(excel_data)
 
 # Initiate a bedrock session
-
 bedrock_runtime = boto3.client("bedrock-runtime",
                                region_name = "us-east-1",
                                aws_access_key_id = Access_key_ID,
                                aws_secret_access_key = Secret_access_key)
 
 
-def get_input_data():
+# =================================================================
+# DATA LOADING
+# =================================================================
 
+def get_input_data():
     complete_list = pd.read_excel(read_xlsx_s3(object_key="input/Consolidated Code list.xlsx"), sheet_name="Consolidated Code List",
                     skiprows=27, header=0 )
     complete_list["CPT Code"] = complete_list["CPT Code"].astype(str).str.strip()
@@ -101,7 +107,9 @@ def get_input_data():
     return input
 
 
-
+# =================================================================
+# CATEGORY PROMPTS AND CONFIGURATION
+# =================================================================
 
 def get_category_prompt(category_num):
     """Get the system prompt for a specific category likelihood assessment"""
@@ -163,12 +171,25 @@ category_names = {
 }
 
 
+# =================================================================
+# CORE ASSESSMENT FUNCTIONS
+# =================================================================
 
-
-
-# Enhanced run_claude with retry logic for category likelihood assessment
 def run_claude_category_assessment(cpt_code, desc_long, category_num, max_retries=5):
-    """Enhanced version of run_claude for category likelihood assessment"""
+    """
+    Enhanced version of run_claude for category likelihood assessment
+    
+    Args:
+        cpt_code (str): The CPT code to assess
+        desc_long (str): The long description of the procedure
+        category_num (int): The category number (1-7) to assess against
+        max_retries (int): Maximum number of retry attempts
+    
+    Returns:
+        bool or None: True if likely to belong to category, False if not, None if failed
+    """
+    
+    logger.debug(f"Assessing CPT {cpt_code} for category {category_num}")
     
     instructions = f"""Here is the CPT code: <cpt_code>{cpt_code}</cpt_code>. 
     Here is the long procedure description: <long_description>{desc_long}</long_description>.
@@ -198,7 +219,9 @@ def run_claude_category_assessment(cpt_code, desc_long, category_num, max_retrie
             response_text = response['output']['message']['content'][0]['text']
             json_output = json.loads("{" + response_text.split("}", 1)[0] + "}")
 
-            return json_output['is_likely']
+            result = json_output['is_likely']
+            logger.debug(f"CPT {cpt_code} category {category_num}: {result}")
+            return result
             
         except Exception as e:
             error_str = str(e)
@@ -253,15 +276,46 @@ def assess_all_categories(cpt_code, desc_long):
     
     return results
 
-def process_single_row(row_data):
-    """Process a single row - thread-safe version"""
+
+# =================================================================
+# ROW PROCESSING FUNCTIONS
+# =================================================================
+
+def apply_run_claude(row):
+    """Serial processing function for single rows"""
+    try:
+        return assess_all_categories(row['CPT Code'], row['Long'])
+    except Exception as e:
+        logger.warning(f"Error: {e}")
+        # Return None for all expected columns (7 likelihood + 1 classification)
+        null_results = {}
+        for category_name in category_names.values():
+            null_results[category_name] = None
+        null_results['multiple_outpatient_classification'] = None
+        return null_results
+
+
+def process_single_row_fixed(row_data):
+    """Process a single row - thread-safe version with multi-category assessment - FIXED VERSION"""
     index, cpt_code, desc_long = row_data
     try:
-        result = run_claude_category_assessment(cpt_code, desc_long)
-        return index, result[0], result[1]
+        logger.debug(f"Processing CPT {cpt_code} at index {index}")
+        result = assess_all_categories(cpt_code, desc_long)
+        logger.debug(f"Successfully processed CPT {cpt_code}")
+        return index, result
     except Exception as e:
-        logger.warning(f"Error processing row {index}: {e}")
-        return index, None, None
+        logger.warning(f"Error processing row {index} (CPT {cpt_code}): {e}")
+        # Return None for all expected columns (7 likelihood + 1 classification)
+        null_results = {}
+        for category_name in category_names.values():
+            null_results[category_name] = None
+        null_results['multiple_outpatient_classification'] = None
+        return index, null_results
+
+
+# =================================================================
+# PARALLEL PROCESSING FUNCTIONS
+# =================================================================
 
 def apply_run_claude_parallel(df, max_workers=4, progress_interval=5, request_delay=0.1, save_progress=False, suffix="progress"):
     """
@@ -312,7 +366,7 @@ def apply_run_claude_parallel(df, max_workers=4, progress_interval=5, request_de
             if i > 0 and request_delay > 0:
                 time.sleep(request_delay)  # Rate limiting
             
-            future = executor.submit(process_single_row, data)
+            future = executor.submit(process_single_row_fixed, data)
             future_to_index[future] = data[0]
             
             # Log submission progress for large batches
@@ -375,6 +429,10 @@ def apply_run_claude_parallel(df, max_workers=4, progress_interval=5, request_de
     return results
 
 
+# =================================================================
+# PROGRESS SAVING FUNCTIONS
+# =================================================================
+
 def save_partial_results_multi(df, results_dict, suffix, completed_count, s3_client, final=False):
     """Save partial results with multi-category columns to Excel and S3"""
     try:
@@ -406,6 +464,33 @@ def save_partial_results_multi(df, results_dict, suffix, completed_count, s3_cli
         logger.error(f"Error saving partial results: {e}")
         raise
 
+
+def save_interrupted_results_multi(original_df, suffix, s3_client):
+    """Save original data when processing is interrupted (multi-category version)"""
+    today = datetime.now().strftime("%Y-%m-%d")
+    timestamp = datetime.now().strftime("%H%M%S")
+    filename = f"procedure_service_line_group_AI_review_{today}_{suffix}_interrupted_{timestamp}.xlsx"
+    
+    # Add empty columns to show what would have been processed
+    df_save = original_df.copy()
+    
+    # Add the 7 category likelihood columns
+    for category_name in category_names.values():
+        df_save[category_name] = None
+    
+    # Add multiple classification column
+    df_save['multiple_outpatient_classification'] = None
+    df_save['processing_status'] = 'interrupted'
+    
+    df_save.to_excel(filename, index=False)
+    s3_client.upload_file(filename, "test-ssh-python", filename)
+    logger.info(f"Saved interrupted session data: {filename}")
+    return filename
+
+
+# =================================================================
+# MAIN PROCESSING FUNCTIONS
+# =================================================================
 
 def add_group_parallel_simple(output, suffix, max_workers=4, request_delay=0.1, save_progress=True):
     """
@@ -492,28 +577,65 @@ def add_group_parallel_simple(output, suffix, max_workers=4, request_delay=0.1, 
         raise
 
 
-def save_interrupted_results_multi(original_df, suffix, s3_client):
-    """Save original data when processing is interrupted (multi-category version)"""
-    today = datetime.now().strftime("%Y-%m-%d")
-    timestamp = datetime.now().strftime("%H%M%S")
-    filename = f"procedure_service_line_group_AI_review_{today}_{suffix}_interrupted_{timestamp}.xlsx"
-    
-    # Add empty columns to show what would have been processed
-    df_save = original_df.copy()
-    
-    # Add the 7 category likelihood columns
-    for category_name in category_names.values():
-        df_save[category_name] = None
-    
-    # Add multiple classification column
-    df_save['multiple_outpatient_classification'] = None
-    df_save['processing_status'] = 'interrupted'
-    
-    df_save.to_excel(filename, index=False)
-    s3_client.upload_file(filename, "test-ssh-python", filename)
-    logger.info(f"Saved interrupted session data: {filename}")
-    return filename
+def add_group(output, suffix):
+    """Original add_group function updated for multi-category assessment"""
+    try:
+        logger.info("Using serial processing with multi-category assessment...")
+        
+        # Apply the new multi-category assessment to each row
+        results_list = []
+        for idx, row in output.iterrows():
+            logger.info(f"Processing CPT {row['CPT Code']} ({idx + 1}/{len(output)})")
+            result = apply_run_claude(row)
+            results_list.append(result)
+        
+        # Add all result columns to DataFrame
+        for col_name in results_list[0].keys():
+            output[col_name] = [result[col_name] for result in results_list]
 
+        today = datetime.now().strftime("%Y-%m-%d")
+        filename = f"procedure_service_line_group_AI_review_{today}_{suffix}.xlsx"
+        output.to_excel(filename, index=False)
+        
+        s3 = boto3.client('s3')
+        s3.upload_file(filename, "test-ssh-python", filename)
+        
+        logger.info(f"Successfully saved {filename} and uploaded to S3")
+        log_results_summary(output)
+        
+    except Exception as e:
+        logger.warning(f"Error during processing: {e}")
+        today = datetime.now().strftime("%Y-%m-%d")
+        filename = f"procedure_service_line_group_AI_review_{today}_{suffix}_partial.xlsx"
+        output.to_excel(filename, index=False)
+        s3 = boto3.client('s3')
+        s3.upload_file(filename, "test-ssh-python", filename)
+
+
+def test_run_parallel_simple(n_rcd=10, max_workers=4):
+    """Parallel version of the test_run function updated for multi-category assessment"""
+    starttime = datetime.now()
+    
+    # Use existing input DataFrame
+    output = input.head(n_rcd).copy() 
+    
+    # Replace the serial apply with parallel version
+    results_dict = apply_run_claude_parallel(output, max_workers=max_workers, save_progress=False)
+    
+    # Add all result columns to DataFrame
+    for col_name, col_values in results_dict.items():
+        output[col_name] = col_values
+    
+    endtime = datetime.now()
+    seconds = endtime - starttime
+    logger.info(f"Parallel test run completed in: {seconds.total_seconds():.1f} seconds")
+    
+    return output
+
+
+# =================================================================
+# LOGGING AND SUMMARY FUNCTIONS
+# =================================================================
 
 def log_results_summary(df):
     """Log a summary of the multi-category assessment results"""
@@ -554,27 +676,97 @@ def log_results_summary(df):
                 logger.info(f"  {i} categories: {count} codes")
 
 
-def test_run_parallel_simple(n_rcd=10, max_workers=4):
-    """Parallel version of the test_run function"""
-    starttime = datetime.now()
+# =================================================================
+# TESTING AND DEBUGGING FUNCTIONS
+# =================================================================
+
+def test_single_cpt_assessment(cpt_code="12345", desc_long="Test procedure"):
+    """Test function to debug the assessment process for a single CPT code"""
+    logger.info(f"=== Testing single CPT assessment ===")
+    logger.info(f"CPT Code: {cpt_code}")
+    logger.info(f"Description: {desc_long}")
     
-    # Use existing input DataFrame
-    output = input.head(n_rcd).copy() 
-    
-    # Replace the serial apply with parallel version
-    outpatient_class, multiple_class = apply_run_claude_parallel(output, max_workers=max_workers)
-    
-    output['outpatient_classification'] = outpatient_class
-    output['multiple_outpatient_classification'] = multiple_class
-    
-    endtime = datetime.now()
-    seconds = endtime - starttime
-    logger.info(f"Parallel test run completed in: {seconds.total_seconds():.1f} seconds")
-    
-    return output
+    try:
+        # Test the full assessment process
+        logger.info("Testing assess_all_categories function...")
+        result = assess_all_categories(cpt_code, desc_long)
+        logger.info(f"Assessment result: {result}")
+        
+        # Test individual category assessment
+        logger.info("Testing individual category assessment...")
+        test_result = run_claude_category_assessment(cpt_code, desc_long, 1)
+        logger.info(f"Category 1 result: {test_result}")
+        
+        return result
+        
+    except Exception as e:
+        logger.error(f"Error in test assessment: {e}")
+        import traceback
+        logger.error(f"Full traceback: {traceback.format_exc()}")
+        raise
 
 
+def quick_comparison_test(input, n_records=5, max_workers=4):
+    """Quick test to compare serial vs parallel performance with error handling and multi-category assessment"""
+    
+    test_df = input.head(n_records).copy()
+    
+    logger.info(f"=== Performance Comparison ({n_records} records) ===")
+    logger.info(f"Note: Each record requires 7 API calls (one per category)")
+    logger.info(f"Output: 7 likelihood columns + 1 multiple_classification column")
+    logger.info(f"Total API calls per method: {n_records * 7}")
+    
+    try:
+        # Serial version (original)
+        logger.info("\n1. Serial processing:")
+        start = time.time()
+        
+        serial_results = []
+        for idx, row in test_df.iterrows():
+            result = apply_run_claude(row)
+            serial_results.append(result)
+        
+        serial_time = time.time() - start
+        logger.info(f"Serial time: {serial_time:.2f} seconds")
+        logger.info(f"Serial rate: {(n_records * 7)/serial_time:.1f} API calls/sec")
+        
+    except Exception as e:
+        logger.error(f"Serial processing failed: {e}")
+        serial_time = float('inf')  # Use infinity so parallel will show as improvement
+    
+    try:
+        # Parallel version  
+        logger.info(f"\n2. Parallel processing ({max_workers} workers):")
+        start = time.time()
+        parallel_results = apply_run_claude_parallel(test_df, max_workers=max_workers, save_progress=False)
+        parallel_time = time.time() - start
+        logger.info(f"Parallel time: {parallel_time:.2f} seconds")
+        logger.info(f"Parallel rate: {(n_records * 7)/parallel_time:.1f} API calls/sec")
+        
+    except Exception as e:
+        logger.error(f"Parallel processing failed: {e}")
+        parallel_time = float('inf')
+        
+    # Calculate speedup
+    if parallel_time > 0 and serial_time < float('inf'):
+        speedup = serial_time / parallel_time
+        logger.info(f"\nSpeedup: {speedup:.2f}x faster with parallel processing")
+        efficiency = speedup / max_workers * 100
+        logger.info(f"Parallel efficiency: {efficiency:.1f}% (ideal would be {max_workers}x speedup)")
+    elif serial_time == float('inf') and parallel_time < float('inf'):
+        logger.info(f"\nSerial failed, parallel succeeded in {parallel_time:.2f}s")
+    elif parallel_time == float('inf') and serial_time < float('inf'):
+        logger.info(f"\nParallel failed, serial succeeded in {serial_time:.2f}s")
+    else:
+        logger.info("\nBoth serial and parallel processing failed")
+        speedup = 0
+        
+    return speedup if 'speedup' in locals() else 0
 
+
+# =================================================================
+# COMMAND LINE INTERFACE
+# =================================================================
 
 def parse_arguments():
     """Parse command line arguments"""
@@ -597,6 +789,11 @@ def parse_arguments():
         help='Maximum number of parallel workers for API calls (recommended: 2-6 for Bedrock)'
     )
     
+    parser.add_argument(
+        '--comparison-test', '-c',
+        action='store_true',
+        help='Run performance comparison test between serial and parallel processing'
+    )
     
     parser.add_argument(
         '--full-processing', '-f',
@@ -633,8 +830,18 @@ def parse_arguments():
         help='Classification method: "single" for one API call per CPT (old method), "multi" for 7 API calls per CPT (new method, default)'
     )
     
+    parser.add_argument(
+        '--test-single',
+        action='store_true',
+        help='Run a test on a single CPT code to debug issues'
+    )
+    
     return parser.parse_args()
 
+
+# =================================================================
+# MAIN EXECUTION
+# =================================================================
 
 if __name__ == "__main__":
     # Parse command line arguments
@@ -647,6 +854,16 @@ if __name__ == "__main__":
     logger.info(f"Configuration: records={args.records}, max_workers={args.max_workers}, request_delay={args.request_delay}s")
     logger.info(f"Classification method: {args.classification_method}")
     logger.info(f"Progress saving: {'Enabled' if save_progress else 'Disabled'}")
+    
+    # Test single CPT assessment if requested
+    if args.test_single:
+        logger.info("Running single CPT test...")
+        try:
+            test_single_cpt_assessment("12345", "Test medical procedure")
+            logger.info("Single CPT test completed successfully!")
+        except Exception as e:
+            logger.error(f"Single CPT test failed: {e}")
+        exit()
     
     if args.classification_method == 'multi':
         logger.info("Using MULTI-CATEGORY assessment: 7 API calls per CPT code")
@@ -667,6 +884,9 @@ if __name__ == "__main__":
         logger.warning(f"Consider reducing max_workers to 2-3 for multi-category method to avoid API limits")
         logger.warning(f"Multi-category uses 7x more API calls ({args.records * 7} total calls)")
     
+    # Run comparison test if requested
+    if args.comparison_test:
+        quick_comparison_test(input_df, args.records, args.max_workers)
     
     # Process records based on classification method
     if args.classification_method == 'multi':
