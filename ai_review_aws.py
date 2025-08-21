@@ -165,30 +165,6 @@ category_names = {
 
 
 
-# function to run run_claude on each row of input file
-def apply_run_claude(row):
-    try:
-        return run_claude_category_assessment(row['CPT Code'],row['Long'])
-    except Exception as e:
-        logger.warning(f"Error: {e}")
-        return (None, None)
-
-
-def add_group(output,suffix):
-    try:
-        output[['outpatient_classification',
-            'multiple_outpatient_classification']] = output.apply(apply_run_claude, axis=1, result_type='expand')
-
-        today = datetime.now().strftime("%Y-%m-%d")
-        output.to_excel( f"procedure_service_line_group_AI_review_{today}_{suffix}.xlsx", index=False)
-        s3 = boto3.client('s3')
-        s3.upload_file(f"procedure_service_line_group_AI_review_{today}_{suffix}.xlsx", "test-ssh-python", f"procedure_service_line_group_AI_review_{today}_{suffix}.xlsx")
-    except Exception as e:
-        logger.warning(f"Error during processing: {e}")
-        today = datetime.now().strftime("%Y-%m-%d")
-        s3.upload_file(f"procedure_service_line_group_AI_review_{today}_{suffix}.xlsx", "test-ssh-python", f"procedure_service_line_group_AI_review_{today}_{suffix}.xlsx")
-
-
 
 # Enhanced run_claude with retry logic for category likelihood assessment
 def run_claude_category_assessment(cpt_code, desc_long, category_num, max_retries=5):
@@ -599,64 +575,6 @@ def test_run_parallel_simple(n_rcd=10, max_workers=4):
 
 
 
-# QUICK PERFORMANCE TEST
-def quick_comparison_test(input, n_records=5, max_workers=4):
-    """Quick test to compare serial vs parallel performance with error handling and multi-category assessment"""
-    
-    test_df = input.head(n_records).copy()
-    
-    logger.info(f"=== Performance Comparison ({n_records} records) ===")
-    logger.info(f"Note: Each record requires 7 API calls (one per category)")
-    logger.info(f"Output: 7 likelihood columns + 1 multiple_classification column")
-    logger.info(f"Total API calls per method: {n_records * 7}")
-    
-    try:
-        # Serial version (original)
-        logger.info("\n1. Serial processing:")
-        start = time.time()
-        
-        serial_results = []
-        for idx, row in test_df.iterrows():
-            result = apply_run_claude(row)
-            serial_results.append(result)
-        
-        serial_time = time.time() - start
-        logger.info(f"Serial time: {serial_time:.2f} seconds")
-        logger.info(f"Serial rate: {(n_records * 7)/serial_time:.1f} API calls/sec")
-        
-    except Exception as e:
-        logger.error(f"Serial processing failed: {e}")
-        serial_time = float('inf')  # Use infinity so parallel will show as improvement
-    
-    try:
-        # Parallel version  
-        logger.info(f"\n2. Parallel processing ({max_workers} workers):")
-        start = time.time()
-        parallel_results = apply_run_claude_parallel(test_df, max_workers=max_workers, save_progress=False)
-        parallel_time = time.time() - start
-        logger.info(f"Parallel time: {parallel_time:.2f} seconds")
-        logger.info(f"Parallel rate: {(n_records * 7)/parallel_time:.1f} API calls/sec")
-        
-    except Exception as e:
-        logger.error(f"Parallel processing failed: {e}")
-        parallel_time = float('inf')
-        
-    # Calculate speedup
-    if parallel_time > 0 and serial_time < float('inf'):
-        speedup = serial_time / parallel_time
-        logger.info(f"\nSpeedup: {speedup:.2f}x faster with parallel processing")
-        efficiency = speedup / max_workers * 100
-        logger.info(f"Parallel efficiency: {efficiency:.1f}% (ideal would be {max_workers}x speedup)")
-    elif serial_time == float('inf') and parallel_time < float('inf'):
-        logger.info(f"\nSerial failed, parallel succeeded in {parallel_time:.2f}s")
-    elif parallel_time == float('inf') and serial_time < float('inf'):
-        logger.info(f"\nParallel failed, serial succeeded in {serial_time:.2f}s")
-    else:
-        logger.info("\nBoth serial and parallel processing failed")
-        speedup = 0
-        
-    return speedup if 'speedup' in locals() else 0
-
 
 def parse_arguments():
     """Parse command line arguments"""
@@ -679,11 +597,6 @@ def parse_arguments():
         help='Maximum number of parallel workers for API calls (recommended: 2-6 for Bedrock)'
     )
     
-    parser.add_argument(
-        '--comparison-test', '-c',
-        action='store_true',
-        help='Run performance comparison test between serial and parallel processing'
-    )
     
     parser.add_argument(
         '--full-processing', '-f',
@@ -754,9 +667,6 @@ if __name__ == "__main__":
         logger.warning(f"Consider reducing max_workers to 2-3 for multi-category method to avoid API limits")
         logger.warning(f"Multi-category uses 7x more API calls ({args.records * 7} total calls)")
     
-    # Run comparison test if requested
-    if args.comparison_test:
-        quick_comparison_test(input_df, args.records, args.max_workers)
     
     # Process records based on classification method
     if args.classification_method == 'multi':
