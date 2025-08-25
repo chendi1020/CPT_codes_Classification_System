@@ -180,7 +180,7 @@ Orthopedic surgeons perform minimally invasive arthroscopic surgeries to fractur
 
 
 # Updated system prompts for each category
-category_prompts = {i: get_category_prompt(i) for i in range(1, 8)}
+category_prompts = {i: get_category_prompt(i) for i in range(1, 9)}
 
 # Category names for column headers (simplified to just likelihood)
 category_names = {
@@ -253,7 +253,7 @@ def run_claude_category_assessment(cpt_code, desc_long, category_num, max_retrie
     Args:
         cpt_code (str): The CPT code to assess
         desc_long (str): The long description of the procedure
-        category_num (int): The category number (1-7) to assess against
+        category_num (int): The category number (1-8) to assess against
         max_retries (int): Maximum number of retry attempts
     
     Returns:
@@ -443,7 +443,7 @@ def apply_run_claude(row, mode='multi'):
             return assess_all_categories(row['CPT Code'], row['Long'])
     except Exception as e:
         logger.warning(f"Error: {e}")
-        # Return None for all expected columns (7 likelihood + 1 classification)
+        # Return None for all expected columns (8 likelihood + 2 classification)
         null_results = {}
         for category_name in category_names.values():
             null_results[category_name] = None
@@ -466,7 +466,7 @@ def process_single_row_fixed(row_data, mode='multi'):
         return index, result
     except Exception as e:
         logger.warning(f"Error processing row {index} (CPT {cpt_code}): {e}")
-        # Return None for all expected columns (7 likelihood + 1 classification)
+        # Return None for all expected columns (8 likelihood + 2 classification)
         null_results = {}
         for category_name in category_names.values():
             null_results[category_name] = None
@@ -495,12 +495,12 @@ def apply_run_claude_parallel(df, max_workers=4, progress_interval=5, request_de
     Returns:
         Dictionary with all assessment results for each row
     """
-    api_calls_per_code = 1 if mode == 'single' else 7
+    api_calls_per_code = 1 if mode == 'single' else 8
     logger.info(f"Processing {len(df)} rows with {max_workers} parallel workers (mode: {mode})...")
     if mode == 'single':
         logger.info(f"Each CPT code will be assessed with 1 API call (all categories at once)")
     else:
-        logger.info(f"Each CPT code will be assessed against 7 categories (7 API calls per code)")
+        logger.info(f"Each CPT code will be assessed against 8 categories (8 API calls per code)")
     logger.info(f"Total expected API calls: {len(df) * api_calls_per_code}")
     logger.info(f"Rate limiting: {request_delay}s delay between request submissions")
     if save_progress:
@@ -512,7 +512,7 @@ def apply_run_claude_parallel(df, max_workers=4, progress_interval=5, request_de
     # Prepare data for parallel processing using reset indices
     row_data = [(idx, row['CPT Code'], row['Long']) for idx, row in df_reset.iterrows()]
     
-    # Initialize result dictionary for all columns (7 likelihood + 1 classification)
+    # Initialize result dictionary for all columns (8 likelihood + 2 classifications)
     all_column_names = list(category_names.values()) + ['other_classification','multiple_outpatient_classification']
     
     results = {col: [None] * len(df_reset) for col in all_column_names}
@@ -641,7 +641,7 @@ def save_interrupted_results_multi(original_df, suffix, s3_client):
     # Add empty columns to show what would have been processed
     df_save = original_df.copy()
     
-    # Add the 7 category likelihood columns
+    # Add the 8 category likelihood columns
     for category_name in category_names.values():
         df_save[category_name] = None
     
@@ -669,7 +669,7 @@ def add_group_parallel_simple(output, suffix, max_workers=4, request_delay=0.1, 
     original_output = output.copy()  # Keep original for error recovery
     
     try:
-        api_calls_text = "1 API call per CPT code" if mode == 'single' else "7 API calls per CPT code"
+        api_calls_text = "1 API call per CPT code" if mode == 'single' else "8 API calls per CPT code"
         logger.info(f"Starting parallel processing of {len(output)} medical codes...")
         logger.info(f"Using {mode} mode assessment ({api_calls_text})")
         logger.info(f"Progress saving: {'Enabled' if save_progress else 'Disabled'}")
@@ -777,7 +777,7 @@ def compare_single_vs_multi_modes(input_df, n_records=100, max_workers=4, reques
         logger.info(f"=== MODE COMPARISON TEST (all {n_records} records) ===")
         logger.info(f"Using all available records since dataset is smaller than requested sample size")
     
-    logger.info(f"Comparing Single Mode (1 API call per CPT) vs Multi Mode (7 API calls per CPT)")
+    logger.info(f"Comparing Single Mode (1 API call per CPT) vs Multi Mode (8 API calls per CPT)")
     
     # Test Single Mode
     logger.info("\n1. Testing SINGLE MODE:")
@@ -820,16 +820,16 @@ def compare_single_vs_multi_modes(input_df, n_records=100, max_workers=4, reques
         multi_df[col_name] = col_values
     
     logger.info(f"Multi mode completed in: {multi_time:.1f} seconds")
-    logger.info(f"Multi mode API calls: {n_records * 7} (7 per CPT)")
+    logger.info(f"Multi mode API calls: {n_records * 8} (8 per CPT)")
     logger.info(f"Multi mode rate: {n_records/multi_time:.1f} CPT codes/sec")
     
     # Performance comparison
     speedup = multi_time / single_time if single_time > 0 else 0
-    api_efficiency = (n_records * 7) / n_records  # Should be 7
+    api_efficiency = (n_records * 8) / n_records  # Should be 8
     
     logger.info(f"\n=== PERFORMANCE SUMMARY ===")
     logger.info(f"Single mode: {single_time:.1f}s ({n_records} API calls)")
-    logger.info(f"Multi mode: {multi_time:.1f}s ({n_records * 7} API calls)")
+    logger.info(f"Multi mode: {multi_time:.1f}s ({n_records * 8} API calls)")
     logger.info(f"Speed difference: Multi mode took {speedup:.1f}x longer than single mode")
     logger.info(f"API efficiency: Multi mode used {api_efficiency:.0f}x more API calls")
     
@@ -1040,7 +1040,7 @@ def parse_arguments():
         '--mode',
         choices=['single', 'multi'],
         default='multi',
-        help='Processing mode: "single" for one API call per CPT (assess all categories at once), "multi" for 7 API calls per CPT (assess each category separately, default)'
+        help='Processing mode: "single" for one API call per CPT (assess all categories at once), "multi" for 8 API calls per CPT (assess each category separately, default)'
     )
     
     
@@ -1093,26 +1093,19 @@ if __name__ == "__main__":
         exit()
     
     if mode == 'multi':
-        logger.info("Using MULTI-CATEGORY assessment: 7 API calls per CPT code")
-        logger.info("Output will include 7 likelihood columns (True/False) for each category:")
+        logger.info("Using MULTI-CATEGORY assessment: 8 API calls per CPT code")
+        logger.info("Output will include 8 likelihood columns (True/False) for each category:")
         for category_name in category_names.values():
             logger.info(f"  - {category_name}")
         logger.info("Plus: other_classification and multiple_outpatient_classification")
     else:
         logger.info("Using SINGLE API CALL assessment: 1 API call per CPT code")
         logger.info("Each CPT code assessed against all categories in one API call")
-        logger.info("Output will include 7 likelihood columns + other_classification + multiple_outpatient_classification")
+        logger.info("Output will include 8 likelihood columns + other_classification + multiple_outpatient_classification")
         logger.info("Procedures can belong to multiple categories simultaneously")
     
     # Adjust max_workers recommendation based on method
-    api_calls_per_record = 1 if mode == 'single' else 7
-    if mode == 'multi' and args.max_workers > 3:
-        logger.warning(f"Consider reducing max_workers to 2-3 for multi mode to avoid API limits")
-        logger.warning(f"Multi mode uses 7x more API calls ({args.records * 7} total calls)")
-    elif mode == 'single' and args.max_workers > 6:
-        logger.warning(f"Consider reducing max_workers to 4-6 for single mode to avoid API limits")
-        logger.warning(f"Single mode uses {args.records} total API calls")
-    
+    api_calls_per_record = 1 if mode == 'single' else 8
     
     # Process records based on mode
     suffix_mode = mode
