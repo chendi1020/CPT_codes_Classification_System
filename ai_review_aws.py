@@ -116,41 +116,64 @@ def get_category_prompt(category_num):
     
     base_prompt = """You are a medical coding assistant. Your task is to assess whether a medical procedure is likely to belong to a specific service line category. 
 
-Given a CPT code and its long description, determine if the procedure is likely to belong to the specified category below. Return your assessment using this JSON template:
+        Given a CPT code and its long description, determine if the procedure is likely to belong to the specified category below. Return your assessment using this JSON template:
 
-<json>
-{
-    "is_likely": <boolean>
-}
-</json>
+        <json>
+        {
+            "is_likely": <boolean>
+        }
+        </json>
 
-<is_likely>
-Return true if the procedure is likely to belong to this category, false if it is not likely to belong to this category.
-</is_likely>
+        <is_likely>
+        Return 1 if the procedure is likely to belong to this category, 0 if it is not likely to belong to this category.
+        </is_likely>
 
-"""
+    """
 
     category_descriptions = {
-        1: """CATEGORY: Outpatient General Surgery
-A procedure performed by a general surgeon in an ambulatory surgery center setting or another outpatient type setting such as an outpatient clinic or hospital outpatient surgery area. This includes general surgical procedures, wound repairs, minor surgeries, and procedures that require general surgical expertise.""",
+        1: """CATEGORY: Neurology
+Outpatient neurology focuses on diagnosing and treating disorders of the nervous system, including the brain, spinal cord, and peripheral nerves, outside of a hospital setting
+Management of neurological conditions ranging from headaches and sleep disorders to more serious conditions like stroke, Parkinson's disease, multiple sclerosis and cerebellar ataxia, epilepsy, meningitis, traumatic brain injuries and other cranial or nervous system disorders
+Outpatient procedures range from nerve conduction studies (NCS/EMG), electroencephalograms (EEG), lumbar punctures, and various injections. Performs autonomic testing, which assesses the function of the autonomic nervous system. Some neurologists with specialized training can perform endovascular procedures like angiograms and skin and muscle biopsies""",
         
-        2: """CATEGORY: Outpatient Orthopedic Surgery  
-A procedure performed by an orthopedic surgeon in an ambulatory surgery center setting or another outpatient type setting such as an outpatient clinic or hospital outpatient surgery area. Do not include anesthesia or conscious sedation codes. Example procedures may include arthroscopic surgeries and repairs, fractures and stress fractures, biopsy, casting, ligament and tendon reconstruction, knee and hip replacement surgeries.""",
+        2: """CATEGORY: Nephrology 
+Outpatient Nephrology focuses on the care of patients with kidney-related conditions like acute and chronic renal failure, electrolyte and fluid imbalances, nephrotic and nephritic syndromes, and glomerular disorders like glomerulonephritis and polycystic kidney disease. Nephrologists, or kidney specialists, diagnose and manage these conditions, aiming to preserve kidney function
+perform various procedures, including renal biopsies, dialysis access procedures like inserting and managing dialysis catheters that may include angiography and angioplasty to evaluate arteriovenous fistulas and grafts used for dialysis access as well as managing dialysis treatments for patients with kidney failure, managing acute and chronic kidney disease interpreting various blood and urine tests to evaluate kidney function and treating and managing hypertension for patients with kidney disease.  
+Nephrologists evaluate patients for kidney transplantation, manage pre- and post-transplant care, and work with transplant surgeons""",
         
-        3: """CATEGORY: Outpatient Sports Medicine
-A procedure performed in an ambulatory outpatient clinic or hospital outpatient sports medicine setting by a physician, nurse practitioner, physician assistant, or appropriate specialty technician. Do not include any services identified as Orthopedic Surgery. Example procedures may include cortisone or corticosteroid injections, custom orthotics, kinesiotaping, shockwave therapy, splinting, regenerative therapies, strengthening and movement assessments.""",
+        3: """CATEGORY: Urology
+Outpatient urology focuses on providing medical and surgical care for conditions of the urinary tract and male reproductive system in a non-hospital setting. This often includes diagnostic services, minor procedures, and follow-up care
+Examples of common outpatient urology procedures include cystoscopies, ureteroscopies, lithotripsy, vasectomies, and certain prostate procedures like prostate biopsies, or for prostate enlargement Transurethral Resection of the Prostate (TUIP) or  Urolift, and urinary track imagining such as Retrograde pyelography.
+Urologist also manage conditions like urinary incontinence and may perform procedures such as sacral neuromodulation, bladder stretching, insertion of urinary catheters or urethral injection for urinary leakage or vesicoureteral reflux. They also manage bladder stones and bladder c""",
         
-        4: """CATEGORY: Outpatient Pulmonology
-A procedure performed in the pulmonology services areas in an ambulatory outpatient clinic or hospital outpatient setting by a physician, nurse practitioner, physician assistant, or appropriate specialty technician. This includes procedures related to lung function, respiratory therapy, and pulmonary diagnostics.""",
+        4: """CATEGORY: Pulmonology
+Outpatient pulmonology focuses on diagnosing, treating, and managing lung and respiratory conditions in a non-hospitalized setting.
+Covers a wide range of conditions, including asthma, COPD, pulmonary fibrosis, and sleep apnea. They utilize various diagnostic tools like pulmonary function tests, bronchoscopies to diagnose conditions like lung cancer, pneumonia, and lung collapse (pneomothroax) or pleural effusion and pulmonary embolism, also assess lung health and function also involving ventilator management for patients requiring ventilator support
+Procedures may include Bronchoscopy, Endobronchial Ultrasound, Thoracoscopy, Pulmonary Function Tests including spirometry, Airway Recanalization or stenting, Balloon Bronchoplasty, Pleurodesis and Thoracentesis
+Pulmonologists manage lung conditions through medication management, oxygen therapy, and pulmonary rehabilitation, and often provide smoking cessation support
+""",
         
-        5: """CATEGORY: Outpatient Urology
-A procedure performed in the urology services areas in an ambulatory outpatient clinic or hospital outpatient setting by a physician, nurse practitioner, physician assistant, or appropriate specialty technician. This includes procedures related to urinary tract, bladder, kidney, and male reproductive system.""",
+        5: """CATEGORY: General surgery
+Outpatient general surgery involves surgical procedures that allow patients to return home the same day, avoiding overnight hospital stays often referred to as same-day or ambulatory surgery
+Covers a wide range of procedures related to the abdomen, breast, head and neck, blood vessels, and digestive tract, as well as treatment for injuries, deformities, and other conditions needing surgical intervention.
+Some common Outpatient General Surgery Procedures include gallbladder removal, hemorrhoid removal, hernia repair, removal of breast, annual or back lesions, coloscopy, endoscopy, tonsillectom
+""",
         
-        6: """CATEGORY: Outpatient Nephrology
-A procedure performed in the nephrology services areas in an ambulatory outpatient clinic or hospital outpatient setting by a physician, nurse practitioner, physician assistant, or appropriate specialty technician. This includes procedures related to kidney function, dialysis, and renal care.""",
+        6: """CATEGORY: Dialysis
+    Included under nephrology 
+""",
         
-        7: """CATEGORY: Outpatient Neurology
-A procedure performed in the neurology services areas in an ambulatory outpatient clinic or hospital outpatient setting by a physician, nurse practitioner, physician assistant, or appropriate specialty technician. This includes procedures related to nervous system, brain, spinal cord, and neurological diagnostics."""
+        7: """CATEGORY: Medical Orthopedics
+Medical Orthopedics focuses on non-surgical management of musculoskeletal  conditions address issues with bones, joints, ligaments, tendons, and muscles. 
+Covers care for arthritis, joint inflammation, tendonitis, bursitis, back pain, fractures, sprains, strains, dislocations, bone or joint infections
+Commonly performs booting, bracing or casting, injections like cortisone shots to reduce pain and inflammation in joints, including the hands, hip, knee, shoulder, spine, and wrist, Gel injections (viscosupplementation), Facet joint injections, Epidural injections including cervical and lumbar epidural injections, nerve blocks, and fluid drainage or joint aspiration.
+""",
+        8: """CATEGORY: Orthopedic Surgery
+Outpatient orthopedic surgery address musculoskeletal conditions affecting bones, joints, ligaments, or tendons through surgical intervention while minimizing the patient's time spent in a hospital setting.
+Common procedures include  Spinal Surgeries, Rotator Cuff Repair, Ligament Repair, Hand, Wrist, Foot, and Ankle Surgeries including arthroscopy.
+Orthopedic surgeons perform minimally invasive arthroscopic surgeries to fracture repairs and joint replacements. Some common procedures include knee, hip, and shoulder arthroscopy, fracture repair with screws, pins, or plates, tendon or ligament repair for example ACL reconstruction or rotator cuff repair, foot and ancle surgery like bunionectomies, toe deformity correction, and ankle arthroscopy, hand and wrist surgery like carpal tunnel release, trigger finger release, and wrist arthroscopy, and spinal procedures for example minimally invasive spinal fusions, discectomies, and laminectomies and amputations as well as wound debridement for conditions such as osteomyelitis
+        """
+        
     }
     
     return base_prompt + category_descriptions[category_num]
@@ -161,13 +184,14 @@ category_prompts = {i: get_category_prompt(i) for i in range(1, 8)}
 
 # Category names for column headers (simplified to just likelihood)
 category_names = {
-    1: "likely_general_surgery",
-    2: "likely_orthopedic_surgery", 
-    3: "likely_sports_medicine",
+    1: "likely_neurology",
+    2: "likely_nephrology", 
+    3: "likely_urology",
     4: "likely_pulmonology",
-    5: "likely_urology",
-    6: "likely_nephrology",
-    7: "likely_neurology"
+    5: "likely_general_surgery",
+    6: "likely_dialysis",
+    7: "likely_medical_orthopedics",
+    8: "likely_orthopedic_surgery",
 }
 
 
@@ -248,10 +272,10 @@ def run_claude_category_assessment(cpt_code, desc_long, category_num, max_retrie
 
 
 def assess_all_categories(cpt_code, desc_long):
-    """Assess a single CPT code against all 7 categories"""
+    """Assess a single CPT code against all 8 categories"""
     results = {}
     
-    for category_num in range(1, 8):
+    for category_num in range(1, 9):
         try:
             is_likely = run_claude_category_assessment(cpt_code, desc_long, category_num)
             
@@ -343,7 +367,7 @@ def apply_run_claude_parallel(df, max_workers=4, progress_interval=5, request_de
     logger.info(f"Total expected API calls: {len(df) * 7}")
     logger.info(f"Rate limiting: {request_delay}s delay between request submissions")
     if save_progress:
-        logger.info(f"Progress saving enabled - will save every {progress_interval*5} completed records")
+        logger.info(f"Progress saving enabled - will save every {progress_interval*10} completed records")
     
     # Reset the DataFrame index to ensure sequential indices starting from 0
     df_reset = df.reset_index(drop=True)
@@ -396,7 +420,7 @@ def apply_run_claude_parallel(df, max_workers=4, progress_interval=5, request_de
                 completed += 1
                 
                 # Save progress periodically
-                if save_progress and completed - last_save_count >= (progress_interval * 5):
+                if save_progress and completed - last_save_count >= (progress_interval * 10):
                     try:
                         save_partial_results_multi(df_reset, results, suffix, completed, s3)
                         last_save_count = completed
