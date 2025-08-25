@@ -125,7 +125,7 @@ def get_category_prompt(category_num):
         </json>
 
         <is_likely>
-        Return 1 if the procedure is likely to belong to this category, 0 if it is not likely to belong to this category.
+        Return True if the procedure is likely to belong to this category, False if it is not likely to belong to this category.
         </is_likely>
 
     """
@@ -193,6 +193,53 @@ category_names = {
     7: "likely_medical_orthopedics",
     8: "likely_orthopedic_surgery",
 }
+
+# Single mode system prompt for multi-category classification in one API call
+def get_single_mode_prompt():
+    """Get the system prompt for single mode classification"""
+    return """You are a medical coding assistant. Your task is to assess whether a medical procedure belongs to multiple service line categories simultaneously, and return your assessment using the following JSON template:
+
+<json>
+{
+    "likely_neurology": <boolean>,
+    "likely_nephrology": <boolean>,
+    "likely_urology": <boolean>, 
+    "likely_pulmonology": <boolean>,
+    "likely_general_surgery": <boolean>,
+    "likely_dialysis": <boolean>,
+    "likely_medical_orthopedics": <boolean>,
+    "likely_orthopedic_surgery": <boolean>,
+    "other_classification": <boolean>,
+    "multiple_outpatient_classification": <boolean>
+}
+</json>
+
+IMPORTANT: A procedure can belong to MULTIPLE categories. Mark ALL applicable categories as true. If none of the specific categories apply, mark other_classification as true.
+
+Category Definitions:
+
+1. NEUROLOGY: Outpatient neurology focuses on diagnosing and treating disorders of the nervous system, including the brain, spinal cord, and peripheral nerves, outside of a hospital setting. Management of neurological conditions ranging from headaches and sleep disorders to more serious conditions like stroke, Parkinson's disease, multiple sclerosis and cerebellar ataxia, epilepsy, meningitis, traumatic brain injuries and other cranial or nervous system disorders. Outpatient procedures range from nerve conduction studies (NCS/EMG), electroencephalograms (EEG), lumbar punctures, and various injections. Performs autonomic testing, which assesses the function of the autonomic nervous system. Some neurologists with specialized training can perform endovascular procedures like angiograms and skin and muscle biopsies.
+
+2. NEPHROLOGY: Outpatient Nephrology focuses on the care of patients with kidney-related conditions like acute and chronic renal failure, electrolyte and fluid imbalances, nephrotic and nephritic syndromes, and glomerular disorders like glomerulonephritis and polycystic kidney disease. Nephrologists, or kidney specialists, diagnose and manage these conditions, aiming to preserve kidney function perform various procedures, including renal biopsies, dialysis access procedures like inserting and managing dialysis catheters that may include angiography and angioplasty to evaluate arteriovenous fistulas and grafts used for dialysis access as well as managing dialysis treatments for patients with kidney failure, managing acute and chronic kidney disease interpreting various blood and urine tests to evaluate kidney function and treating and managing hypertension for patients with kidney disease. Nephrologists evaluate patients for kidney transplantation, manage pre- and post-transplant care, and work with transplant surgeons.
+
+3. UROLOGY: Outpatient urology focuses on providing medical and surgical care for conditions of the urinary tract and male reproductive system in a non-hospital setting. This often includes diagnostic services, minor procedures, and follow-up care. Examples of common outpatient urology procedures include cystoscopies, ureteroscopies, lithotripsy, vasectomies, and certain prostate procedures like prostate biopsies, or for prostate enlargement Transurethral Resection of the Prostate (TUIP) or Urolift, and urinary track imagining such as Retrograde pyelography. Urologist also manage conditions like urinary incontinence and may perform procedures such as sacral neuromodulation, bladder stretching, insertion of urinary catheters or urethral injection for urinary leakage or vesicoureteral reflux. They also manage bladder stones and bladder conditions.
+
+4. PULMONOLOGY: Outpatient pulmonology focuses on diagnosing, treating, and managing lung and respiratory conditions in a non-hospitalized setting. Covers a wide range of conditions, including asthma, COPD, pulmonary fibrosis, and sleep apnea. They utilize various diagnostic tools like pulmonary function tests, bronchoscopies to diagnose conditions like lung cancer, pneumonia, and lung collapse (pneumothorax) or pleural effusion and pulmonary embolism, also assess lung health and function also involving ventilator management for patients requiring ventilator support. Procedures may include Bronchoscopy, Endobronchial Ultrasound, Thoracoscopy, Pulmonary Function Tests including spirometry, Airway Recanalization or stenting, Balloon Bronchoplasty, Pleurodesis and Thoracentesis. Pulmonologists manage lung conditions through medication management, oxygen therapy, and pulmonary rehabilitation, and often provide smoking cessation support.
+
+5. GENERAL SURGERY: Outpatient general surgery involves surgical procedures that allow patients to return home the same day, avoiding overnight hospital stays often referred to as same-day or ambulatory surgery. Covers a wide range of procedures related to the abdomen, breast, head and neck, blood vessels, and digestive tract, as well as treatment for injuries, deformities, and other conditions needing surgical intervention. Some common Outpatient General Surgery Procedures include gallbladder removal, hemorrhoid removal, hernia repair, removal of breast, axial or back lesions, colonoscopy, endoscopy, tonsillectomy.
+
+6. DIALYSIS: Included under nephrology.
+
+7. MEDICAL ORTHOPEDICS: Medical Orthopedics focuses on non-surgical management of musculoskeletal conditions address issues with bones, joints, ligaments, tendons, and muscles. Covers care for arthritis, joint inflammation, tendonitis, bursitis, back pain, fractures, sprains, strains, dislocations, bone or joint infections. Commonly performs booting, bracing or casting, injections like cortisone shots to reduce pain and inflammation in joints, including the hands, hip, knee, shoulder, spine, and wrist, Gel injections (viscosupplementation), Facet joint injections, Epidural injections including cervical and lumbar epidural injections, nerve blocks, and fluid drainage or joint aspiration.
+
+8. ORTHOPEDIC SURGERY: Outpatient orthopedic surgery address musculoskeletal conditions affecting bones, joints, ligaments, or tendons through surgical intervention while minimizing the patient's time spent in a hospital setting. Common procedures include Spinal Surgeries, Rotator Cuff Repair, Ligament Repair, Hand, Wrist, Foot, and Ankle Surgeries including arthroscopy. Orthopedic surgeons perform minimally invasive arthroscopic surgeries to fracture repairs and joint replacements. Some common procedures include knee, hip, and shoulder arthroscopy, fracture repair with screws, pins, or plates, tendon or ligament repair for example ACL reconstruction or rotator cuff repair, foot and ankle surgery like bunionectomies, toe deformity correction, and ankle arthroscopy, hand and wrist surgery like carpal tunnel release, trigger finger release, and wrist arthroscopy, and spinal procedures for example minimally invasive spinal fusions, discectomies, and laminectomies and amputations as well as wound debridement for conditions such as osteomyelitis.
+
+Instructions:
+- Mark likely_[category] as true if the procedure is likely to belong to that category
+- Mark other_classification as true ONLY if none of the 8 specific categories apply
+- Mark multiple_outpatient_classification as true if more than one category is marked as true (excluding other_classification)
+- A procedure can belong to multiple categories - this is expected and should be marked accordingly
+"""
 
 
 # =================================================================
@@ -304,14 +351,96 @@ def assess_all_categories(cpt_code, desc_long):
     return results
 
 
+def run_claude_single_mode_assessment(cpt_code, desc_long, max_retries=5):
+    """Single API call to assess CPT code against all categories at once"""
+    
+    logger.debug(f"Single mode assessment for CPT {cpt_code}")
+    
+    instructions = f"""Here is the CPT code: <cpt_code>{cpt_code}</cpt_code>. 
+    Here is the long procedure description: <long_description>{desc_long}</long_description>.
+    
+    Assess whether this procedure belongs to each of the service line categories. Mark ALL applicable categories as true. If none apply, mark other_classification as true.
+    """
+
+    messages = [
+        {"role": "user", 
+         "content": [{"text": instructions}]},
+        {"role": "assistant", 
+         "content": [{"text": "{"}] # initialize the JSON response to avoid preamble
+        }]
+    
+    for attempt in range(max_retries):
+        try:
+            response = bedrock_runtime.converse(
+                modelId="us.anthropic.claude-3-5-sonnet-20241022-v2:0",
+                system=[{"text": get_single_mode_prompt()}],
+                messages=messages,
+                inferenceConfig={
+                    "maxTokens": 1000,
+                    "temperature": 0
+                },
+            )
+
+            response_text = response['output']['message']['content'][0]['text']
+            json_output = json.loads("{" + response_text.split("}", 1)[0] + "}")
+
+            # Convert boolean values to integers and ensure all expected fields exist
+            results = {}
+            for category_name in category_names.values():
+                results[category_name] = 1 if json_output.get(category_name, False) else 0
+            
+            results['other_classification'] = 1 if json_output.get('other_classification', False) else 0
+            results['multiple_outpatient_classification'] = 1 if json_output.get('multiple_outpatient_classification', False) else 0
+            
+            logger.debug(f"CPT {cpt_code} single mode results: {results}")
+            return results
+            
+        except Exception as e:
+            error_str = str(e)
+            
+            # Handle specific AWS errors with longer delays
+            if "ServiceUnavailableException" in error_str or "Too many connections" in error_str:
+                wait_time = (2 ** attempt) + 2  # Exponential backoff starting at 3 seconds
+                logger.warning(f"Connection limit hit for CPT {cpt_code}, attempt {attempt + 1}/{max_retries}. Waiting {wait_time}s...")
+                time.sleep(wait_time)
+            elif "ThrottlingException" in error_str or "TooManyRequestsException" in error_str:
+                wait_time = (2 ** attempt) + 1  # Exponential backoff for throttling
+                logger.warning(f"Throttling detected for CPT {cpt_code}, attempt {attempt + 1}/{max_retries}. Waiting {wait_time}s...")
+                time.sleep(wait_time)
+            else:
+                # For other errors, shorter delay
+                wait_time = 1 * (attempt + 1)
+                logger.warning(f"Attempt {attempt + 1}/{max_retries} failed for CPT {cpt_code}: {e}")
+                if attempt < max_retries - 1:
+                    time.sleep(wait_time)
+            
+            if attempt == max_retries - 1:
+                logger.error(f"All {max_retries} retries failed for CPT {cpt_code}. Final error: {e}")
+                # Return null results for all categories
+                null_results = {}
+                for category_name in category_names.values():
+                    null_results[category_name] = None
+                null_results['other_classification'] = None
+                null_results['multiple_outpatient_classification'] = None
+                return null_results
+
+
+def assess_single_mode(cpt_code, desc_long):
+    """Single mode assessment - one API call per CPT code"""
+    return run_claude_single_mode_assessment(cpt_code, desc_long)
+
+
 # =================================================================
 # ROW PROCESSING FUNCTIONS
 # =================================================================
 
-def apply_run_claude(row):
+def apply_run_claude(row, mode='multi'):
     """Serial processing function for single rows"""
     try:
-        return assess_all_categories(row['CPT Code'], row['Long'])
+        if mode == 'single':
+            return assess_single_mode(row['CPT Code'], row['Long'])
+        else:
+            return assess_all_categories(row['CPT Code'], row['Long'])
     except Exception as e:
         logger.warning(f"Error: {e}")
         # Return None for all expected columns (7 likelihood + 1 classification)
@@ -324,12 +453,15 @@ def apply_run_claude(row):
         return null_results
 
 
-def process_single_row_fixed(row_data):
-    """Process a single row - thread-safe version with multi-category assessment - FIXED VERSION"""
+def process_single_row_fixed(row_data, mode='multi'):
+    """Process a single row - thread-safe version with configurable assessment mode"""
     index, cpt_code, desc_long = row_data
     try:
-        logger.debug(f"Processing CPT {cpt_code} at index {index}")
-        result = assess_all_categories(cpt_code, desc_long)
+        logger.debug(f"Processing CPT {cpt_code} at index {index} (mode: {mode})")
+        if mode == 'single':
+            result = assess_single_mode(cpt_code, desc_long)
+        else:
+            result = assess_all_categories(cpt_code, desc_long)
         logger.debug(f"Successfully processed CPT {cpt_code}")
         return index, result
     except Exception as e:
@@ -347,9 +479,9 @@ def process_single_row_fixed(row_data):
 # PARALLEL PROCESSING FUNCTIONS
 # =================================================================
 
-def apply_run_claude_parallel(df, max_workers=4, progress_interval=5, request_delay=0.1, save_progress=False, suffix="progress"):
+def apply_run_claude_parallel(df, max_workers=4, progress_interval=5, request_delay=0.1, save_progress=False, suffix="progress", mode='multi'):
     """
-    Parallel version of the apply_run_claude function with rate limiting and multi-category assessment
+    Parallel version of the apply_run_claude function with rate limiting and configurable assessment mode
     
     Args:
         df: DataFrame 
@@ -358,13 +490,18 @@ def apply_run_claude_parallel(df, max_workers=4, progress_interval=5, request_de
         request_delay: Delay between submitting requests (seconds)
         save_progress: Whether to save intermediate results during processing
         suffix: Suffix for progress save files
+        mode: Processing mode ('single' or 'multi')
     
     Returns:
         Dictionary with all assessment results for each row
     """
-    logger.info(f"Processing {len(df)} rows with {max_workers} parallel workers...")
-    logger.info(f"Each CPT code will be assessed against 7 categories (7 API calls per code)")
-    logger.info(f"Total expected API calls: {len(df) * 7}")
+    api_calls_per_code = 1 if mode == 'single' else 7
+    logger.info(f"Processing {len(df)} rows with {max_workers} parallel workers (mode: {mode})...")
+    if mode == 'single':
+        logger.info(f"Each CPT code will be assessed with 1 API call (all categories at once)")
+    else:
+        logger.info(f"Each CPT code will be assessed against 7 categories (7 API calls per code)")
+    logger.info(f"Total expected API calls: {len(df) * api_calls_per_code}")
     logger.info(f"Rate limiting: {request_delay}s delay between request submissions")
     if save_progress:
         logger.info(f"Progress saving enabled - will save every {progress_interval*10} completed records")
@@ -396,7 +533,7 @@ def apply_run_claude_parallel(df, max_workers=4, progress_interval=5, request_de
             if i > 0 and request_delay > 0:
                 time.sleep(request_delay)  # Rate limiting
             
-            future = executor.submit(process_single_row_fixed, data)
+            future = executor.submit(process_single_row_fixed, data, mode)
             future_to_index[future] = data[0]
             
             # Log submission progress for large batches
@@ -432,7 +569,7 @@ def apply_run_claude_parallel(df, max_workers=4, progress_interval=5, request_de
                     elapsed = time.time() - start_time
                     rate = completed / elapsed if elapsed > 0 else 0
                     remaining_time = (len(df_reset) - completed) / rate if rate > 0 else 0
-                    api_calls_completed = completed * 7
+                    api_calls_completed = completed * api_calls_per_code
                     
                     logger.info(f"Progress: {completed}/{len(df_reset)} ({completed/len(df_reset)*100:.1f}%) "
                           f"- {api_calls_completed} API calls completed "
@@ -443,7 +580,7 @@ def apply_run_claude_parallel(df, max_workers=4, progress_interval=5, request_de
                 completed += 1  # Still count it as completed to avoid infinite loops
     
     total_time = time.time() - start_time
-    total_api_calls = len(df_reset) * 7
+    total_api_calls = len(df_reset) * api_calls_per_code
     success_count = sum(1 for x in results['multiple_outpatient_classification'] if x is not None)
     
     logger.info(f"Completed! {success_count}/{len(df_reset)} successful records in {total_time:.1f}s")
@@ -522,9 +659,9 @@ def save_interrupted_results_multi(original_df, suffix, s3_client):
 # MAIN PROCESSING FUNCTIONS
 # =================================================================
 
-def add_group_parallel_simple(output, suffix, max_workers=4, request_delay=0.1, save_progress=True):
+def add_group_parallel_simple(output, suffix, max_workers=4, request_delay=0.1, save_progress=True, mode='multi'):
     """
-    Drop-in replacement for add_group function with parallel processing and multi-category assessment
+    Drop-in replacement for add_group function with parallel processing and configurable assessment mode
     Enhanced with robust error handling and partial result saving
     """
     # Initialize S3 client outside try block to avoid UnboundLocalError
@@ -532,8 +669,9 @@ def add_group_parallel_simple(output, suffix, max_workers=4, request_delay=0.1, 
     original_output = output.copy()  # Keep original for error recovery
     
     try:
+        api_calls_text = "1 API call per CPT code" if mode == 'single' else "7 API calls per CPT code"
         logger.info(f"Starting parallel processing of {len(output)} medical codes...")
-        logger.info(f"Using multi-category assessment (7 API calls per CPT code)")
+        logger.info(f"Using {mode} mode assessment ({api_calls_text})")
         logger.info(f"Progress saving: {'Enabled' if save_progress else 'Disabled'}")
         
         # Use parallel processing with progress saving enabled
@@ -542,7 +680,8 @@ def add_group_parallel_simple(output, suffix, max_workers=4, request_delay=0.1, 
             max_workers=max_workers, 
             request_delay=request_delay,
             save_progress=save_progress,
-            suffix=suffix
+            suffix=suffix,
+            mode=mode
         )
         
         # Add all result columns to DataFrame
@@ -607,60 +746,171 @@ def add_group_parallel_simple(output, suffix, max_workers=4, request_delay=0.1, 
         raise
 
 
-def add_group(output, suffix):
-    """Original add_group function updated for multi-category assessment"""
-    try:
-        logger.info("Using serial processing with multi-category assessment...")
-        
-        # Apply the new multi-category assessment to each row
-        results_list = []
-        for idx, row in output.iterrows():
-            logger.info(f"Processing CPT {row['CPT Code']} ({idx + 1}/{len(output)})")
-            result = apply_run_claude(row)
-            results_list.append(result)
-        
-        # Add all result columns to DataFrame
-        for col_name in results_list[0].keys():
-            output[col_name] = [result[col_name] for result in results_list]
-
-        today = datetime.now().strftime("%Y-%m-%d")
-        filename = f"procedure_service_line_group_AI_review_{today}_{suffix}.xlsx"
-        output.to_excel(filename, index=False)
-        
-        s3 = boto3.client('s3')
-        s3.upload_file(filename, "test-ssh-python", filename)
-        
-        logger.info(f"Successfully saved {filename} and uploaded to S3")
-        log_results_summary(output)
-        
-    except Exception as e:
-        logger.warning(f"Error during processing: {e}")
-        today = datetime.now().strftime("%Y-%m-%d")
-        filename = f"procedure_service_line_group_AI_review_{today}_{suffix}_partial.xlsx"
-        output.to_excel(filename, index=False)
-        s3 = boto3.client('s3')
-        s3.upload_file(filename, "test-ssh-python", filename)
 
 
-def test_run_parallel_simple(n_rcd=10, max_workers=4):
-    """Parallel version of the test_run function updated for multi-category assessment"""
-    starttime = datetime.now()
+# =================================================================
+# MODE COMPARISON FUNCTIONS
+# =================================================================
+
+def compare_single_vs_multi_modes(input_df, n_records=100, max_workers=4, request_delay=0.1):
+    """
+    Compare single vs multi mode results on a randomly sampled subset of records
     
-    # Use existing input DataFrame
-    output = input.head(n_rcd).copy() 
+    Args:
+        input_df: Input DataFrame
+        n_records: Number of records to test (default: 100)
+        max_workers: Number of parallel workers
+        request_delay: Delay between API submissions
     
-    # Replace the serial apply with parallel version
-    results_dict = apply_run_claude_parallel(output, max_workers=max_workers, save_progress=False)
+    Returns:
+        Tuple of (single_results_df, multi_results_df, comparison_summary)
+    """
     
-    # Add all result columns to DataFrame
-    for col_name, col_values in results_dict.items():
-        output[col_name] = col_values
+    # Use random sample of data for more representative testing
+    if len(input_df) > n_records:
+        test_df = input_df.sample(n=n_records, random_state=42).copy()
+        logger.info(f"=== MODE COMPARISON TEST ({n_records} randomly sampled records) ===")
+        logger.info(f"Random sampling from {len(input_df)} total records for more representative results")
+    else:
+        test_df = input_df.copy()
+        n_records = len(test_df)
+        logger.info(f"=== MODE COMPARISON TEST (all {n_records} records) ===")
+        logger.info(f"Using all available records since dataset is smaller than requested sample size")
     
-    endtime = datetime.now()
-    seconds = endtime - starttime
-    logger.info(f"Parallel test run completed in: {seconds.total_seconds():.1f} seconds")
+    logger.info(f"Comparing Single Mode (1 API call per CPT) vs Multi Mode (7 API calls per CPT)")
     
-    return output
+    # Test Single Mode
+    logger.info("\n1. Testing SINGLE MODE:")
+    single_start = time.time()
+    
+    single_results = apply_run_claude_parallel(
+        test_df, 
+        max_workers=max_workers, 
+        request_delay=request_delay,
+        save_progress=False,  # No partial saves for comparison
+        suffix="single_mode_comparison",
+        mode='single'
+    )
+    
+    single_time = time.time() - single_start
+    single_df = test_df.copy()
+    for col_name, col_values in single_results.items():
+        single_df[col_name] = col_values
+    
+    logger.info(f"Single mode completed in: {single_time:.1f} seconds")
+    logger.info(f"Single mode API calls: {n_records} (1 per CPT)")
+    logger.info(f"Single mode rate: {n_records/single_time:.1f} CPT codes/sec")
+    
+    # Test Multi Mode
+    logger.info("\n2. Testing MULTI MODE:")
+    multi_start = time.time()
+    
+    multi_results = apply_run_claude_parallel(
+        test_df, 
+        max_workers=max_workers, 
+        request_delay=request_delay,
+        save_progress=False,  # No partial saves for comparison
+        suffix="multi_mode_comparison",
+        mode='multi'
+    )
+    
+    multi_time = time.time() - multi_start
+    multi_df = test_df.copy()
+    for col_name, col_values in multi_results.items():
+        multi_df[col_name] = col_values
+    
+    logger.info(f"Multi mode completed in: {multi_time:.1f} seconds")
+    logger.info(f"Multi mode API calls: {n_records * 7} (7 per CPT)")
+    logger.info(f"Multi mode rate: {n_records/multi_time:.1f} CPT codes/sec")
+    
+    # Performance comparison
+    speedup = multi_time / single_time if single_time > 0 else 0
+    api_efficiency = (n_records * 7) / n_records  # Should be 7
+    
+    logger.info(f"\n=== PERFORMANCE SUMMARY ===")
+    logger.info(f"Single mode: {single_time:.1f}s ({n_records} API calls)")
+    logger.info(f"Multi mode: {multi_time:.1f}s ({n_records * 7} API calls)")
+    logger.info(f"Speed difference: Multi mode took {speedup:.1f}x longer than single mode")
+    logger.info(f"API efficiency: Multi mode used {api_efficiency:.0f}x more API calls")
+    
+    # Results comparison
+    logger.info(f"\n=== RESULTS COMPARISON ===")
+    
+    # Category-by-category comparison
+    category_columns = list(category_names.values())
+    comparison_stats = {}
+    
+    for category in category_columns:
+        if category in single_df.columns and category in multi_df.columns:
+            # Count agreements and disagreements
+            single_vals = single_df[category].fillna(-1)  # Use -1 for None/NaN
+            multi_vals = multi_df[category].fillna(-1)
+            
+            agreements = sum(1 for s, m in zip(single_vals, multi_vals) if s == m)
+            disagreements = n_records - agreements
+            agreement_rate = agreements / n_records * 100
+            
+            # Count positive predictions
+            single_positives = sum(1 for x in single_vals if x == 1)
+            multi_positives = sum(1 for x in multi_vals if x == 1)
+            
+            comparison_stats[category] = {
+                'agreements': agreements,
+                'disagreements': disagreements,
+                'agreement_rate': agreement_rate,
+                'single_positives': single_positives,
+                'multi_positives': multi_positives
+            }
+            
+            logger.info(f"{category:25} | Agreement: {agreement_rate:5.1f}% | Single+: {single_positives:3d} | Multi+: {multi_positives:3d}")
+    
+    # Multiple classification comparison
+    if 'multiple_outpatient_classification' in single_df.columns and 'multiple_outpatient_classification' in multi_df.columns:
+        single_multiple = single_df['multiple_outpatient_classification'].fillna(-1)
+        multi_multiple = multi_df['multiple_outpatient_classification'].fillna(-1)
+        
+        multiple_agreements = sum(1 for s, m in zip(single_multiple, multi_multiple) if s == m)
+        multiple_agreement_rate = multiple_agreements / n_records * 100
+        
+        single_multiple_count = sum(1 for x in single_multiple if x == 1)
+        multi_multiple_count = sum(1 for x in multi_multiple if x == 1)
+        
+        logger.info(f"{'multiple_classification':25} | Agreement: {multiple_agreement_rate:5.1f}% | Single: {single_multiple_count:3d} | Multi: {multi_multiple_count:3d}")
+    
+    # Save comparison results
+    today = datetime.now().strftime("%Y-%m-%d")
+    timestamp = datetime.now().strftime("%H%M%S")
+    
+    single_filename = f"mode_comparison_single_{today}_{timestamp}.xlsx"
+    multi_filename = f"mode_comparison_multi_{today}_{timestamp}.xlsx"
+    
+    single_df.to_excel(single_filename, index=False)
+    multi_df.to_excel(multi_filename, index=False)
+    
+    # Upload to S3
+    s3 = boto3.client('s3')
+    s3.upload_file(single_filename, "test-ssh-python", single_filename)
+    s3.upload_file(multi_filename, "test-ssh-python", multi_filename)
+    
+    logger.info(f"\n=== FILES SAVED ===")
+    logger.info(f"Single mode results: {single_filename}")
+    logger.info(f"Multi mode results: {multi_filename}")
+    logger.info(f"Both files uploaded to S3")
+    
+    # Create summary
+    summary = {
+        'n_records': n_records,
+        'single_time': single_time,
+        'multi_time': multi_time,
+        'speedup': speedup,
+        'category_stats': comparison_stats,
+        'files': {
+            'single': single_filename,
+            'multi': multi_filename
+        }
+    }
+    
+    return single_df, multi_df, summary
 
 
 # =================================================================
@@ -699,11 +949,6 @@ def log_results_summary(df):
             true_count = sum(1 for cat in category_names.values() if row[cat] is True)
             category_counts.append(true_count)
         
-        logger.info("\nNumber of categories per CPT code:")
-        for i in range(8):  # 0 to 7 categories
-            count = sum(1 for x in category_counts if x == i)
-            if count > 0:
-                logger.info(f"  {i} categories: {count} codes")
 
 
 # =================================================================
@@ -736,62 +981,6 @@ def test_single_cpt_assessment(cpt_code="12345", desc_long="Test procedure"):
         raise
 
 
-def quick_comparison_test(input, n_records=5, max_workers=4):
-    """Quick test to compare serial vs parallel performance with error handling and multi-category assessment"""
-    
-    test_df = input.head(n_records).copy()
-    
-    logger.info(f"=== Performance Comparison ({n_records} records) ===")
-    logger.info(f"Note: Each record requires 7 API calls (one per category)")
-    logger.info(f"Output: 7 likelihood columns + 1 multiple_classification column")
-    logger.info(f"Total API calls per method: {n_records * 7}")
-    
-    try:
-        # Serial version (original)
-        logger.info("\n1. Serial processing:")
-        start = time.time()
-        
-        serial_results = []
-        for idx, row in test_df.iterrows():
-            result = apply_run_claude(row)
-            serial_results.append(result)
-        
-        serial_time = time.time() - start
-        logger.info(f"Serial time: {serial_time:.2f} seconds")
-        logger.info(f"Serial rate: {(n_records * 7)/serial_time:.1f} API calls/sec")
-        
-    except Exception as e:
-        logger.error(f"Serial processing failed: {e}")
-        serial_time = float('inf')  # Use infinity so parallel will show as improvement
-    
-    try:
-        # Parallel version  
-        logger.info(f"\n2. Parallel processing ({max_workers} workers):")
-        start = time.time()
-        parallel_results = apply_run_claude_parallel(test_df, max_workers=max_workers, save_progress=False)
-        parallel_time = time.time() - start
-        logger.info(f"Parallel time: {parallel_time:.2f} seconds")
-        logger.info(f"Parallel rate: {(n_records * 7)/parallel_time:.1f} API calls/sec")
-        
-    except Exception as e:
-        logger.error(f"Parallel processing failed: {e}")
-        parallel_time = float('inf')
-        
-    # Calculate speedup
-    if parallel_time > 0 and serial_time < float('inf'):
-        speedup = serial_time / parallel_time
-        logger.info(f"\nSpeedup: {speedup:.2f}x faster with parallel processing")
-        efficiency = speedup / max_workers * 100
-        logger.info(f"Parallel efficiency: {efficiency:.1f}% (ideal would be {max_workers}x speedup)")
-    elif serial_time == float('inf') and parallel_time < float('inf'):
-        logger.info(f"\nSerial failed, parallel succeeded in {parallel_time:.2f}s")
-    elif parallel_time == float('inf') and serial_time < float('inf'):
-        logger.info(f"\nParallel failed, serial succeeded in {serial_time:.2f}s")
-    else:
-        logger.info("\nBoth serial and parallel processing failed")
-        speedup = 0
-        
-    return speedup if 'speedup' in locals() else 0
 
 
 # =================================================================
@@ -817,12 +1006,6 @@ def parse_arguments():
         type=int,
         default=4,
         help='Maximum number of parallel workers for API calls (recommended: 2-6 for Bedrock)'
-    )
-    
-    parser.add_argument(
-        '--comparison-test', '-c',
-        action='store_true',
-        help='Run performance comparison test between serial and parallel processing'
     )
     
     parser.add_argument(
@@ -854,16 +1037,17 @@ def parse_arguments():
     )
     
     parser.add_argument(
-        '--classification-method',
+        '--mode',
         choices=['single', 'multi'],
         default='multi',
-        help='Classification method: "single" for one API call per CPT (old method), "multi" for 7 API calls per CPT (new method, default)'
+        help='Processing mode: "single" for one API call per CPT (assess all categories at once), "multi" for 7 API calls per CPT (assess each category separately, default)'
     )
     
+    
     parser.add_argument(
-        '--test-single',
+        '--compare-modes',
         action='store_true',
-        help='Run a test on a single CPT code to debug issues'
+        help='Compare single vs multi mode results on 100 records (no partial saves)'
     )
     
     return parser.parse_args()
@@ -880,70 +1064,78 @@ if __name__ == "__main__":
     # Determine save_progress setting
     save_progress = not args.no_save_progress  # Default True unless explicitly disabled
     
+    mode = getattr(args, 'mode', 'single')
+    
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     logger.info(f"Configuration: records={args.records}, max_workers={args.max_workers}, request_delay={args.request_delay}s")
-    logger.info(f"Classification method: {args.classification_method}")
+    logger.info(f"Processing mode: {mode}")
     logger.info(f"Progress saving: {'Enabled' if save_progress else 'Disabled'}")
     
-    # Test single CPT assessment if requested
-    if args.test_single:
-        logger.info("Running single CPT test...")
+    
+    # Load input data first for comparison test
+    input_df = get_input_data()
+    logger.info(f"Total records available: {len(input_df)}")
+    
+    # Run mode comparison test if requested
+    if args.compare_modes:
+        logger.info("Running mode comparison test...")
         try:
-            test_single_cpt_assessment("12345", "Test medical procedure")
-            logger.info("Single CPT test completed successfully!")
+            single_df, multi_df, summary = compare_single_vs_multi_modes(
+                input_df, 
+                n_records=100, 
+                max_workers=args.max_workers,
+                request_delay=args.request_delay
+            )
+            logger.info("Mode comparison test completed successfully!")
+            logger.info("Check the generated Excel files for detailed results comparison.")
         except Exception as e:
-            logger.error(f"Single CPT test failed: {e}")
+            logger.error(f"Mode comparison test failed: {e}")
         exit()
     
-    if args.classification_method == 'multi':
+    if mode == 'multi':
         logger.info("Using MULTI-CATEGORY assessment: 7 API calls per CPT code")
         logger.info("Output will include 7 likelihood columns (True/False) for each category:")
         for category_name in category_names.values():
             logger.info(f"  - {category_name}")
-        logger.info("Plus: multiple_outpatient_classification (1 if any category is True, 0 if all False)")
+        logger.info("Plus: other_classification and multiple_outpatient_classification")
     else:
-        logger.info("Using SINGLE classification: 1 API call per CPT code (legacy method)")
-        logger.info("Output will include only outpatient_classification and multiple_outpatient_classification")
-    
-    # Load input data
-    input_df = get_input_data()
-    logger.info(f"Total records available: {len(input_df)}")
+        logger.info("Using SINGLE API CALL assessment: 1 API call per CPT code")
+        logger.info("Each CPT code assessed against all categories in one API call")
+        logger.info("Output will include 7 likelihood columns + other_classification + multiple_outpatient_classification")
+        logger.info("Procedures can belong to multiple categories simultaneously")
     
     # Adjust max_workers recommendation based on method
-    if args.classification_method == 'multi' and args.max_workers > 3:
-        logger.warning(f"Consider reducing max_workers to 2-3 for multi-category method to avoid API limits")
-        logger.warning(f"Multi-category uses 7x more API calls ({args.records * 7} total calls)")
+    api_calls_per_record = 1 if mode == 'single' else 7
+    if mode == 'multi' and args.max_workers > 3:
+        logger.warning(f"Consider reducing max_workers to 2-3 for multi mode to avoid API limits")
+        logger.warning(f"Multi mode uses 7x more API calls ({args.records * 7} total calls)")
+    elif mode == 'single' and args.max_workers > 6:
+        logger.warning(f"Consider reducing max_workers to 4-6 for single mode to avoid API limits")
+        logger.warning(f"Single mode uses {args.records} total API calls")
     
-    # Run comparison test if requested
-    if args.comparison_test:
-        quick_comparison_test(input_df, args.records, args.max_workers)
     
-    # Process records based on classification method
-    if args.classification_method == 'multi':
-        # Use new multi-category assessment
-        if args.full_processing:
-            logger.info("Processing ALL records with multi-category assessment...")
-            add_group_parallel_simple(
-                input_df, 
-                "parallel_aws_full_multi", 
-                max_workers=args.max_workers,
-                request_delay=args.request_delay,
-                save_progress=save_progress
-            )
-        else:
-            logger.info(f"Processing {args.records} records with multi-category assessment...")
-            add_group_parallel_simple(
-                input_df.head(args.records).copy(), 
-                f"parallel_aws_test_{args.records}_multi", 
-                max_workers=args.max_workers,
-                request_delay=args.request_delay,
-                save_progress=save_progress
-            )
+    # Process records based on mode
+    suffix_mode = mode
+    if args.full_processing:
+        logger.info(f"Processing ALL records with {mode} mode assessment...")
+        add_group_parallel_simple(
+            input_df, 
+            f"parallel_aws_full_{suffix_mode}", 
+            max_workers=args.max_workers,
+            request_delay=args.request_delay,
+            save_progress=save_progress,
+            mode=mode
+        )
     else:
-        # Use legacy single classification (would need to implement legacy functions)
-        logger.warning("Legacy single classification method not fully implemented in this version")
-        logger.warning("Please use --classification-method multi (default) for full functionality")
-        raise NotImplementedError("Legacy single classification method needs to be restored from original code")
+        logger.info(f"Processing {args.records} records with {mode} mode assessment...")
+        add_group_parallel_simple(
+            input_df.head(args.records).copy(), 
+            f"parallel_aws_test_{args.records}_{suffix_mode}", 
+            max_workers=args.max_workers,
+            request_delay=args.request_delay,
+            save_progress=save_progress,
+            mode=mode
+        )
     
     # Upload log file
     s3_log_key = f"logs/medical_coding_processing_{timestamp}.log"
