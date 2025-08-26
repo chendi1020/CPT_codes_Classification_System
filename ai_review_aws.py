@@ -462,23 +462,23 @@ def assess_single_mode(cpt_code, desc_long):
 # ROW PROCESSING FUNCTIONS
 # =================================================================
 
-def apply_run_claude(row, mode='multi'):
-    """Serial processing function for single rows"""
-    try:
-        if mode == 'single':
-            return assess_single_mode(row['CPT Code'], row['Long'])
-        else:
-            return assess_all_categories(row['CPT Code'], row['Long'])
-    except Exception as e:
-        logger.warning(f"Error: {e}")
-        # Return None for all expected columns (8 likelihood + 2 classification)
-        null_results = {}
-        for category_name in category_names.values():
-            null_results[category_name] = None
-        null_results['other_classification'] = None
-        null_results['multiple_outpatient_classification'] = None
+# def apply_run_claude(row, mode='multi'):
+#     """Serial processing function for single rows"""
+#     try:
+#         if mode == 'single':
+#             return assess_single_mode(row['CPT Code'], row['Long'])
+#         else:
+#             return assess_all_categories(row['CPT Code'], row['Long'])
+#     except Exception as e:
+#         logger.warning(f"Error: {e}")
+#         # Return None for all expected columns (8 likelihood + 2 classification)
+#         null_results = {}
+#         for category_name in category_names.values():
+#             null_results[category_name] = None
+#         null_results['other_classification'] = None
+#         null_results['multiple_outpatient_classification'] = None
         
-        return null_results
+#         return null_results
 
 
 def process_single_row_fixed(row_data, mode='multi'):

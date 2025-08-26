@@ -93,6 +93,29 @@ Orthopedic surgeons perform minimally invasive arthroscopic surgeries to fractur
 
 }
 
+# old categories
+CATEGORY_DESCRIPTIONS_OLD = {
+    9: "CATEGORY: Behavioral Health Non-Crisis Services - Focuses on the connection between behaviors, mental health, and overall well-being. Includes the prevention and treatment of mental health disorders, substance use issues, and emotional challenges. Does not include crisis intervention-related services.",
+    10: "CATEGORY: Behavioral Health Crisis Services - Focuses on the connection between behaviors, mental health, and overall well-being. Includes outpatient psychotherapy crisis and crisis intervention mental health services.",
+    11: "CATEGORY: Cardiac Rehabilitation - Encompasses supervised exercise programs, cardiac risk assessments, nutritional counseling, education and support groups, and behavioral health support. Additional services include individualized care plans, follow-up monitoring, medication management, family education, and stress management techniques.",
+    12: "CATEGORY: Cardiovascular Care Non-Invasive - Specializes in preventing, diagnosing, treating, and providing supportive care for heart and vascular diseases. Involves procedures that do not require incisions or direct entry into the body, such as electrocardiograms (ECG), echocardiography, and other imaging techniques.",
+    13: "CATEGORY: Cardiovascular Care Invasive - Specializes in preventing, diagnosing, treating, and providing supportive care for heart and vascular diseases. Includes procedures that require incisions or direct access to the body, such as cardiac catheterization, angioplasty, and stent placement.",
+    14: "CATEGORY: Dental Services - Provides basic and preventive oral healthcare within primary care settings. Includes emergency oral health services, preventive care, restorative treatments, surgical procedures, and rehabilitative services such as dental cleanings, x-rays, tooth extractions, and dentures.",
+    15: "CATEGORY: Diagnostic Imaging Computed Tomography (CT) Scan - Offers imaging services used for diagnosing medical conditions. Uses X-rays and computer technology to create detailed cross-sectional images of the body.",
+    16: "CATEGORY: Diagnostic Imaging X-ray - Offers imaging services used for diagnosing medical conditions. Uses radiation to produce images of the body's internal structures.",
+    17: "CATEGORY: Diagnostic Imaging Magnetic Resonance Imaging (MRI) - Offers imaging services used for diagnosing medical conditions. Uses magnets and radio waves to generate detailed images, particularly of soft tissues.",
+    18: "CATEGORY: Diagnostic Imaging Ultrasound - Offers imaging services used for diagnosing medical conditions. Uses high-frequency sound waves for real-time imaging, commonly used in pregnancy monitoring and abdominal diagnostics.",
+    19: "CATEGORY: Diagnostic Imaging Other Services - Offers imaging services used for diagnosing medical conditions. Includes mammography, nuclear medicine imaging, fluoroscopy, interventional radiology, and bone densitometry (DEXA scans).",
+    20: "CATEGORY: Emergency Care - Provides care in an emergency room setting for various medical conditions, from minor injuries to life-threatening emergencies. Does not include services that can be managed in urgent care settings.",
+    21: "CATEGORY: Eye Care Routine Services - Includes routine and advanced eye care services.Covers routine eye exams, glaucoma and diabetic retinopathy screenings, cataract management, and the prescription of glasses or contact lenses. Also includes care for minor eye infections or injuries and referrals to ophthalmologists for advanced treatments.",
+    22: "CATEGORY: Eye Care Advanced Services - Includes routine and advanced eye care services. Focuses on diagnosing and treating ocular conditions and diseases, managed by ophthalmologists. Services include the removal of foreign objects, treatment of conjunctival lacerations, corneal transplants, and advanced treatments for glaucoma, cataracts, and intraocular pressure.",
+    23: "CATEGORY: Health Screenings & Preventive Care - Focuses on early detection, prevention, and management of diseases to improve health outcomes in underserved communities. Includes screenings for cancer, cardiovascular disease, diabetes, vision and hearing, osteoporosis, mental health, substance use, tobacco use, and infectious diseases.",
+    24: "CATEGORY: Infusion Center Biologic & Specialty Drug Infusions - Provides intravenous therapy in an outpatient setting under the supervision of healthcare professionals. Administration of biologically derived or highly specialized drugs, including monoclonal antibodies, immunotherapies, and biosimilars, for conditions such as cancer and autoimmune diseases.",
+    25: "CATEGORY: Infusion Center Chemotherapy - Provides intravenous therapy in an outpatient setting under the supervision of healthcare professionals. Intravenous administration of cytotoxic drugs designed to destroy or inhibit cancer cell growth.",
+    26: "CATEGORY: Oncology Services - Encompasses oncology consultations, diagnostic imaging, palliative care services, nutritional counseling, treatment planning, radiopharmaceuticals, and psychosocial support.",
+    27: "CATEGORY: Podiatry - Specializes in foot care, including diabetic foot assessments, wound care, nail treatments, orthotic fittings, and education on foot health.",
+    28: "CATEGORY: Therapies and Rehabilitation Services - Supports patients recovering from injuries, surgeries, or chronic conditions through physical, occupational, and speech therapies."
+}
 
 
 # Mapping of category numbers to field names used in single mode
@@ -108,14 +131,41 @@ CATEGORY_NAMES = {
 8: "likely_orthopedic_surgery",
 }
 
+CATEGORY_NAMES_OLD =  {
+    9: "likely_behavioral_health_non_crisis",
+    10: "likely_behavioral_health_crisis",
+    11: "likely_cardiac_rehabilitation",
+    12: "likely_cardiovascular_non_invasive",
+    13: "likely_cardiovascular_invasive",
+    14: "likely_dental_services",
+    15: "likely_diagnostic_ct_scan",
+    16: "likely_diagnostic_xray",
+    17: "likely_diagnostic_mri",
+    18: "likely_diagnostic_ultrasound",
+    19: "likely_diagnostic_other_imaging",
+    20: "likely_emergency_care",
+    21: "likely_eye_care_routine",
+    22: "likely_eye_care_advanced",
+    23: "likely_health_screenings_preventive",
+    24: "likely_infusion_biologic_specialty",
+    25: "likely_infusion_chemotherapy",
+    26: "likely_oncology_services",
+    27: "likely_podiatry",
+    28: "likely_therapies_rehabilitation"
+}
 
 
-def get_single_mode_category_text():
+
+def get_single_mode_category_text(combine_old= False):
 
     """Generate the category definitions text for single mode prompt
     """
 
     category_text = "Category Definitions:\n\n"
+    
+    if combine_old:
+        CATEGORY_NAMES = {**CATEGORY_NAMES, **CATEGORY_NAMES_OLD}
+        CATEGORY_DESCRIPTIONS = {**CATEGORY_DESCRIPTIONS, **CATEGORY_DESCRIPTIONS_OLD}
 
 
     for i in range(1, len(CATEGORY_NAMES)+1):
