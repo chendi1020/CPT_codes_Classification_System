@@ -1014,8 +1014,8 @@ def log_results_summary(df):
     # Count results for each category that's present in the dataframe
     logger.info(f"\nCategory likelihood counts ({len(present_categories)} categories found):")
     for category_name in sorted(present_categories):  # Sort for consistent output
-        true_count = sum(1 for x in df[category_name] if x is True)
-        false_count = sum(1 for x in df[category_name] if x is False)
+        true_count = sum(1 for x in df[category_name] if x is True or x==1)
+        false_count = sum(1 for x in df[category_name] if x is False or x ==0)
         null_count = sum(1 for x in df[category_name] if x is None)
         logger.info(f"  {category_name}: {true_count} likely, {false_count} unlikely, {null_count} failed")
     
