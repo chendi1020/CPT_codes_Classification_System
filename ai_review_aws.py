@@ -156,17 +156,17 @@ def get_input_data():
     # Check for zero claim counts
     zero_claims = valid_records[valid_records["n_claims"] == 0]
     exclusion_counts['zero_claim_count'] = len(zero_claims)
-    excluded_codes['zero_claim_count'] = zero_claims['CPT Code'].tolist()
+    excluded_codes['zero_claim_count'] = zero_claims['CPT Code'].unique().tolist()
         
     # Check for missing claim counts (NaN, None, empty)
     missing_claims = valid_records[valid_records["n_claims"].isna()]
     exclusion_counts['missing_claim_count'] = len(missing_claims)
-    excluded_codes['missing_claim_count'] = missing_claims['CPT Code'].tolist()
+    excluded_codes['missing_claim_count'] = missing_claims['CPT Code'].unique().tolist()
         
     # Check for 'Masked' values (convert to string first to handle mixed types)
     masked_claims = valid_records[valid_records["n_claims"].astype(str).str.upper() == 'MASKED']
     exclusion_counts['masked_claim_count'] = len(masked_claims)
-    excluded_codes['masked_claim_count'] = masked_claims['CPT Code'].tolist()
+    excluded_codes['masked_claim_count'] = masked_claims['CPT Code'].unique().tolist()
         
     # Filter out all exclusion criteria
     final_records = valid_records[
@@ -194,12 +194,12 @@ def get_input_data():
     # Log detailed code lists for records present in only one file
     if excluded_codes['only_in_complete_list']:
         logger.info(f"\nCPT codes only in Complete List ({len(excluded_codes['only_in_complete_list'])} codes):")
-        code_lst = excluded_codes['only_in_complete_list'].unique().tolist()
+        code_lst = excluded_codes['only_in_complete_list']
         logger.info(f"  {','.join(code_lst)}")
        
     if excluded_codes['only_in_cpt_rollup']:
         logger.info(f"\nCPT codes only in CPT Rollup ({len(excluded_codes['only_in_cpt_rollup'])} codes):")
-        code_lst = excluded_codes['only_in_cpt_rollup'].unique().tolist()
+        code_lst = excluded_codes['only_in_cpt_rollup']
         logger.info(f"  {','.join(code_lst)}")
    
           
