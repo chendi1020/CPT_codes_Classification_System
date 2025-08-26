@@ -194,12 +194,12 @@ def get_input_data():
     # Log detailed code lists for records present in only one file
     if excluded_codes['only_in_complete_list']:
         logger.info(f"\nCPT codes only in Complete List ({len(excluded_codes['only_in_complete_list'])} codes):")
-        code_lst = excluded_codes['only_in_complete_list'].drop_duplicates().tolist()
+        code_lst = excluded_codes['only_in_complete_list'].unique().tolist()
         logger.info(f"  {','.join(code_lst)}")
        
     if excluded_codes['only_in_cpt_rollup']:
         logger.info(f"\nCPT codes only in CPT Rollup ({len(excluded_codes['only_in_cpt_rollup'])} codes):")
-        code_lst = excluded_codes['only_in_cpt_rollup'].drop_duplicates().tolist()
+        code_lst = excluded_codes['only_in_cpt_rollup'].unique().tolist()
         logger.info(f"  {','.join(code_lst)}")
    
           
