@@ -132,12 +132,7 @@ def get_input_data():
         'missing_claim_count': [], 
         'masked_claim_count': []
     }
-    
-    logger.info("\n=== ANALYZING MERGE RESULTS ===")
-    merge_counts = complete_list_merge['_merge'].value_counts()
-    for merge_type, count in merge_counts.items():
-        logger.info(f"{merge_type}: {count} records")
-    
+  
     # Identify codes only in complete list (left_only)
     only_complete = complete_list_merge[complete_list_merge['_merge'] == 'left_only']
     exclusion_counts['only_in_complete_list'] = len(only_complete)
@@ -156,48 +151,30 @@ def get_input_data():
     logger.info("\n=== FILTERING RECORDS ===")
     valid_records = complete_list_merge[complete_list_merge['_merge'] == 'both'].copy()
     logger.info(f"Records present in both files: {len(valid_records)}")
-    
-    # Check for claim count column (need to identify the correct column name)
-    claim_count_columns = [col for col in valid_records.columns if 'claim' in col.lower() or 'count' in col.lower()]
-    logger.info(f"Potential claim count columns found: {claim_count_columns}")
-    
-    # Assume the claim count column exists - adjust column name as needed
-    # Common variations: 'CLAIM_CNT', 'claim_count', 'Claims', etc.
-    claim_col = None
-    for col in valid_records.columns:
-        if any(term in col.lower() for term in ['claim', 'cnt', 'count']) and col != '_merge':
-            claim_col = col
-            break
-    
-    if claim_col:
-        logger.info(f"Using '{claim_col}' as claim count column")
         
-        # Check for zero claim counts
-        zero_claims = valid_records[valid_records[claim_col] == 0]
-        exclusion_counts['zero_claim_count'] = len(zero_claims)
-        excluded_codes['zero_claim_count'] = zero_claims['CPT Code'].tolist()
         
-        # Check for missing claim counts (NaN, None, empty)
-        missing_claims = valid_records[valid_records[claim_col].isna()]
-        exclusion_counts['missing_claim_count'] = len(missing_claims)
-        excluded_codes['missing_claim_count'] = missing_claims['CPT Code'].tolist()
+    # Check for zero claim counts
+    zero_claims = valid_records[valid_records["n_claims"] == 0]
+    exclusion_counts['zero_claim_count'] = len(zero_claims)
+    excluded_codes['zero_claim_count'] = zero_claims['CPT Code'].tolist()
         
-        # Check for 'Masked' values (convert to string first to handle mixed types)
-        masked_claims = valid_records[valid_records[claim_col].astype(str).str.upper() == 'MASKED']
-        exclusion_counts['masked_claim_count'] = len(masked_claims)
-        excluded_codes['masked_claim_count'] = masked_claims['CPT Code'].tolist()
+    # Check for missing claim counts (NaN, None, empty)
+    missing_claims = valid_records[valid_records["n_claims"].isna()]
+    exclusion_counts['missing_claim_count'] = len(missing_claims)
+    excluded_codes['missing_claim_count'] = missing_claims['CPT Code'].tolist()
         
-        # Filter out all exclusion criteria
-        final_records = valid_records[
-            (valid_records[claim_col] != 0) & 
-            (~valid_records[claim_col].isna()) & 
-            (valid_records[claim_col].astype(str).str.upper() != 'MASKED')
-        ].copy()
+    # Check for 'Masked' values (convert to string first to handle mixed types)
+    masked_claims = valid_records[valid_records["n_claims"].astype(str).str.upper() == 'MASKED']
+    exclusion_counts['masked_claim_count'] = len(masked_claims)
+    excluded_codes['masked_claim_count'] = masked_claims['CPT Code'].tolist()
         
-    else:
-        logger.warning("No claim count column identified - proceeding without claim count filtering")
-        final_records = valid_records.copy()
-    
+    # Filter out all exclusion criteria
+    final_records = valid_records[
+            (valid_records["n_claims"] != 0) & 
+            (~valid_records["n_claims"].isna()) & 
+            (valid_records["n_claims"].astype(str).str.upper() != 'MASKED')].copy()
+        
+
     # Keep only original complete_list columns
     cols_keep = complete_list.columns.tolist()
     final_records = final_records[cols_keep].copy()
@@ -217,27 +194,15 @@ def get_input_data():
     # Log detailed code lists for records present in only one file
     if excluded_codes['only_in_complete_list']:
         logger.info(f"\nCPT codes only in Complete List ({len(excluded_codes['only_in_complete_list'])} codes):")
-        for i, code in enumerate(excluded_codes['only_in_complete_list'][:20]):  # Log first 20
-            logger.info(f"  {code}")
-        if len(excluded_codes['only_in_complete_list']) > 20:
-            logger.info(f"  ... and {len(excluded_codes['only_in_complete_list']) - 20} more codes")
-    
+        code_lst = excluded_codes['only_in_complete_list'].drop_duplicates().tolist()
+        logger.info(f"  {','.join(code_lst)}")
+       
     if excluded_codes['only_in_cpt_rollup']:
         logger.info(f"\nCPT codes only in CPT Rollup ({len(excluded_codes['only_in_cpt_rollup'])} codes):")
-        for i, code in enumerate(excluded_codes['only_in_cpt_rollup'][:20]):  # Log first 20  
-            logger.info(f"  {code}")
-        if len(excluded_codes['only_in_cpt_rollup']) > 20:
-            logger.info(f"  ... and {len(excluded_codes['only_in_cpt_rollup']) - 20} more codes")
-    
-    # Log sample of other exclusions
-    for reason, codes in excluded_codes.items():
-        if reason not in ['only_in_complete_list', 'only_in_cpt_rollup'] and codes:
-            logger.info(f"\nSample codes excluded for {reason.replace('_', ' ')} ({len(codes)} total):")
-            for code in codes[:10]:  # Log first 10
-                logger.info(f"  {code}")
-            if len(codes) > 10:
-                logger.info(f"  ... and {len(codes) - 10} more codes")
-    
+        code_lst = excluded_codes['only_in_cpt_rollup'].drop_duplicates().tolist()
+        logger.info(f"  {','.join(code_lst)}")
+   
+          
     logger.info("\n=== DATA LOADING COMPLETE ===")
     return final_records
 
