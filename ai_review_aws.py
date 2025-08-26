@@ -1006,14 +1006,18 @@ def log_results_summary(df):
     successful = sum(1 for x in df['multiple_outpatient_classification'] if x is not None)
     logger.info(f"Successfully processed: {successful}/{total_processed} CPT codes")
     
-    # Count results for each category
-    logger.info("\nCategory likelihood counts:")
-    for category_name in category_names.values():
-        if category_name in df.columns:
-            true_count = sum(1 for x in df[category_name] if x is True)
-            false_count = sum(1 for x in df[category_name] if x is False)
-            null_count = sum(1 for x in df[category_name] if x is None)
-            logger.info(f"  {category_name}: {true_count} likely, {false_count} unlikely, {null_count} failed")
+    # Determine which categories to check based on what's actually in the dataframe
+    # This handles both regular mode (8 categories) and all-categories mode (28 categories)
+    all_possible_categories = {**CATEGORY_NAMES, **CATEGORY_NAMES_OLD}
+    present_categories = [cat_name for cat_name in all_possible_categories.values() if cat_name in df.columns]
+    
+    # Count results for each category that's present in the dataframe
+    logger.info(f"\nCategory likelihood counts ({len(present_categories)} categories found):")
+    for category_name in sorted(present_categories):  # Sort for consistent output
+        true_count = sum(1 for x in df[category_name] if x is True)
+        false_count = sum(1 for x in df[category_name] if x is False)
+        null_count = sum(1 for x in df[category_name] if x is None)
+        logger.info(f"  {category_name}: {true_count} likely, {false_count} unlikely, {null_count} failed")
     
     # Count multiple category assignments
     if 'multiple_outpatient_classification' in df.columns:
