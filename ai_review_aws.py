@@ -89,28 +89,157 @@ bedrock_runtime = boto3.client("bedrock-runtime",
 # =================================================================
 
 def get_input_data():
+    """
+    Load and filter input data, excluding records based on specific criteria:
+    1. Codes present in only one file but not the other
+    2. Codes with claim count of 0, missing, or 'Masked'
+    
+    Returns filtered DataFrame with detailed logging of exclusions
+    """
+    logger.info("=== LOADING AND FILTERING INPUT DATA ===")
+    
+    # Load complete list
+    logger.info("Loading Consolidated Code List...")
     complete_list = pd.read_excel(read_xlsx_s3(object_key="input/Consolidated Code list.xlsx"), sheet_name="Consolidated Code List",
                     skiprows=27, header=0 )
     complete_list["CPT Code"] = complete_list["CPT Code"].astype(str).str.strip()
+    logger.info(f"Loaded {len(complete_list)} records from Consolidated Code List")
     
+    # Load CPT rollup data  
+    logger.info("Loading CPT rollup data...")
     cpt_rollup = pd.read_excel(read_xlsx_s3(object_key="input/215_cpt_rollup_analyze.xlsx"), sheet_name="cp_ffs")
-    complete_list_merge = complete_list.merge(cpt_rollup,left_on='CPT Code', right_on='HCPCS_CD', how='outer', indicator=True)
+    cpt_rollup["HCPCS_CD"] = cpt_rollup["HCPCS_CD"].astype(str).str.strip()
+    logger.info(f"Loaded {len(cpt_rollup)} records from CPT rollup data")
     
+    # Merge datasets with indicator to track source
+    logger.info("Merging datasets...")
+    complete_list_merge = complete_list.merge(cpt_rollup, left_on='CPT Code', right_on='HCPCS_CD', how='outer', indicator=True)
+    logger.info(f"Merged dataset contains {len(complete_list_merge)} total records")
     
-    # review_list = pd.read_excel(read_xlsx_s3(object_key= "input/2025_R3_Hospital Outpatient Service Lines.xlsx"), sheet_name="R3")
-    # review_list["proc_code"] = review_list["proc_code"].astype(str).str.strip()
-
-    # complete_list_merge = complete_list.merge(review_list,left_on='CPT Code', right_on='proc_code', how='outer', indicator=True)
-
-    # complete_list_merge['_merge'].unique()
-
-    # t = complete_list_merge[(complete_list_merge['_merge']== 'right_only') & (complete_list_merge['Proc_desc'] != '# CODE NOT VALID IN 2025')].copy()
-    # logger.info(f"there are {len(t)} codes in the review list that are not in the complete list")
-
-    # input = complete_list_merge[(complete_list_merge['_merge']== 'left_only')]
-    # cols_keep = complete_list.columns.tolist() 
-    # input = input[cols_keep].copy()
-    return input
+    # Initialize exclusion tracking
+    exclusion_counts = {
+        'only_in_complete_list': 0,
+        'only_in_cpt_rollup': 0, 
+        'zero_claim_count': 0,
+        'missing_claim_count': 0,
+        'masked_claim_count': 0
+    }
+    
+    excluded_codes = {
+        'only_in_complete_list': [],
+        'only_in_cpt_rollup': [],
+        'zero_claim_count': [],
+        'missing_claim_count': [], 
+        'masked_claim_count': []
+    }
+    
+    logger.info("\n=== ANALYZING MERGE RESULTS ===")
+    merge_counts = complete_list_merge['_merge'].value_counts()
+    for merge_type, count in merge_counts.items():
+        logger.info(f"{merge_type}: {count} records")
+    
+    # Identify codes only in complete list (left_only)
+    only_complete = complete_list_merge[complete_list_merge['_merge'] == 'left_only']
+    exclusion_counts['only_in_complete_list'] = len(only_complete)
+    excluded_codes['only_in_complete_list'] = only_complete['CPT Code'].tolist()
+    
+    # Identify codes only in CPT rollup (right_only) 
+    only_rollup = complete_list_merge[complete_list_merge['_merge'] == 'right_only']
+    exclusion_counts['only_in_cpt_rollup'] = len(only_rollup)
+    excluded_codes['only_in_cpt_rollup'] = only_rollup['HCPCS_CD'].tolist()
+    
+    logger.info(f"\nCodes present in only one file:")
+    logger.info(f"  - Only in Complete List: {exclusion_counts['only_in_complete_list']} codes")
+    logger.info(f"  - Only in CPT Rollup: {exclusion_counts['only_in_cpt_rollup']} codes")
+    
+    # Start with records that exist in both files (both)
+    logger.info("\n=== FILTERING RECORDS ===")
+    valid_records = complete_list_merge[complete_list_merge['_merge'] == 'both'].copy()
+    logger.info(f"Records present in both files: {len(valid_records)}")
+    
+    # Check for claim count column (need to identify the correct column name)
+    claim_count_columns = [col for col in valid_records.columns if 'claim' in col.lower() or 'count' in col.lower()]
+    logger.info(f"Potential claim count columns found: {claim_count_columns}")
+    
+    # Assume the claim count column exists - adjust column name as needed
+    # Common variations: 'CLAIM_CNT', 'claim_count', 'Claims', etc.
+    claim_col = None
+    for col in valid_records.columns:
+        if any(term in col.lower() for term in ['claim', 'cnt', 'count']) and col != '_merge':
+            claim_col = col
+            break
+    
+    if claim_col:
+        logger.info(f"Using '{claim_col}' as claim count column")
+        
+        # Check for zero claim counts
+        zero_claims = valid_records[valid_records[claim_col] == 0]
+        exclusion_counts['zero_claim_count'] = len(zero_claims)
+        excluded_codes['zero_claim_count'] = zero_claims['CPT Code'].tolist()
+        
+        # Check for missing claim counts (NaN, None, empty)
+        missing_claims = valid_records[valid_records[claim_col].isna()]
+        exclusion_counts['missing_claim_count'] = len(missing_claims)
+        excluded_codes['missing_claim_count'] = missing_claims['CPT Code'].tolist()
+        
+        # Check for 'Masked' values (convert to string first to handle mixed types)
+        masked_claims = valid_records[valid_records[claim_col].astype(str).str.upper() == 'MASKED']
+        exclusion_counts['masked_claim_count'] = len(masked_claims)
+        excluded_codes['masked_claim_count'] = masked_claims['CPT Code'].tolist()
+        
+        # Filter out all exclusion criteria
+        final_records = valid_records[
+            (valid_records[claim_col] != 0) & 
+            (~valid_records[claim_col].isna()) & 
+            (valid_records[claim_col].astype(str).str.upper() != 'MASKED')
+        ].copy()
+        
+    else:
+        logger.warning("No claim count column identified - proceeding without claim count filtering")
+        final_records = valid_records.copy()
+    
+    # Keep only original complete_list columns
+    cols_keep = complete_list.columns.tolist()
+    final_records = final_records[cols_keep].copy()
+    
+    # Log exclusion summary
+    logger.info("\n=== EXCLUSION SUMMARY ===")
+    total_excluded = sum(exclusion_counts.values())
+    logger.info(f"Total records excluded: {total_excluded}")
+    
+    for reason, count in exclusion_counts.items():
+        if count > 0:
+            logger.info(f"  - {reason.replace('_', ' ').title()}: {count} records")
+    
+    logger.info(f"Final dataset: {len(final_records)} records")
+    logger.info(f"Exclusion rate: {(total_excluded / len(complete_list_merge)) * 100:.1f}%")
+    
+    # Log detailed code lists for records present in only one file
+    if excluded_codes['only_in_complete_list']:
+        logger.info(f"\nCPT codes only in Complete List ({len(excluded_codes['only_in_complete_list'])} codes):")
+        for i, code in enumerate(excluded_codes['only_in_complete_list'][:20]):  # Log first 20
+            logger.info(f"  {code}")
+        if len(excluded_codes['only_in_complete_list']) > 20:
+            logger.info(f"  ... and {len(excluded_codes['only_in_complete_list']) - 20} more codes")
+    
+    if excluded_codes['only_in_cpt_rollup']:
+        logger.info(f"\nCPT codes only in CPT Rollup ({len(excluded_codes['only_in_cpt_rollup'])} codes):")
+        for i, code in enumerate(excluded_codes['only_in_cpt_rollup'][:20]):  # Log first 20  
+            logger.info(f"  {code}")
+        if len(excluded_codes['only_in_cpt_rollup']) > 20:
+            logger.info(f"  ... and {len(excluded_codes['only_in_cpt_rollup']) - 20} more codes")
+    
+    # Log sample of other exclusions
+    for reason, codes in excluded_codes.items():
+        if reason not in ['only_in_complete_list', 'only_in_cpt_rollup'] and codes:
+            logger.info(f"\nSample codes excluded for {reason.replace('_', ' ')} ({len(codes)} total):")
+            for code in codes[:10]:  # Log first 10
+                logger.info(f"  {code}")
+            if len(codes) > 10:
+                logger.info(f"  ... and {len(codes) - 10} more codes")
+    
+    logger.info("\n=== DATA LOADING COMPLETE ===")
+    return final_records
 
 
 # =================================================================
