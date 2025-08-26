@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 import time
 import logging
 import argparse
-from category_definition import get_single_mode_category_text, CATEGORY_DESCRIPTIONS, CATEGORY_NAMES
+from category_definition import get_single_mode_category_text, CATEGORY_DESCRIPTIONS, CATEGORY_NAMES, CATEGORY_DESCRIPTIONS_OLD, CATEGORY_NAMES_OLD
 
 
 # =================================================================
@@ -239,9 +239,35 @@ category_prompts = {i: get_category_prompt(i) for i in range(1, 9)}
 category_names = CATEGORY_NAMES
 
 # Single mode system prompt for multi-category classification in one API call
-def get_single_mode_prompt():
+def get_single_mode_prompt(use_all_categories=False):
     """Get the system prompt for single mode classification"""
-    return f"""You are a medical coding assistant. Your task is to assess whether a medical procedure belongs to multiple service line categories simultaneously, and return your assessment using the following JSON template:
+    if use_all_categories:
+        # Combine both old and new category names for comprehensive assessment
+        combined_names = {**CATEGORY_NAMES, **CATEGORY_NAMES_OLD}
+        category_fields = ",\n    ".join([f'"{name}": <boolean>' for name in combined_names.values()])
+        
+        return f"""You are a medical coding assistant. Your task is to assess whether a medical procedure belongs to multiple service line categories simultaneously, and return your assessment using the following JSON template:
+
+<json>
+{{
+    {category_fields},
+    "other_classification": <boolean>,
+    "multiple_outpatient_classification": <boolean>
+}}
+</json>
+
+IMPORTANT: A procedure can belong to MULTIPLE categories. Mark ALL applicable categories as true. If none of the specific categories apply, mark other_classification as true.
+
+{get_single_mode_category_text(combine_old=True)}
+
+Instructions:
+- Mark likely_[category] as true if the procedure is likely to belong to that category
+- Mark other_classification as true ONLY if none of the {len(combined_names)} specific categories apply
+- Mark multiple_outpatient_classification as true if more than one category is marked as true (excluding other_classification)
+- A procedure can belong to multiple categories - this is expected and should be marked accordingly
+"""
+    else:
+        return f"""You are a medical coding assistant. Your task is to assess whether a medical procedure belongs to multiple service line categories simultaneously, and return your assessment using the following JSON template:
 
 <json>
 {{
@@ -379,10 +405,10 @@ def assess_all_categories(cpt_code, desc_long):
     return results
 
 
-def run_claude_single_mode_assessment(cpt_code, desc_long, max_retries=5):
+def run_claude_single_mode_assessment(cpt_code, desc_long, use_all_categories=False, max_retries=5):
     """Single API call to assess CPT code against all categories at once"""
     
-    logger.debug(f"Single mode assessment for CPT {cpt_code}")
+    logger.debug(f"Single mode assessment for CPT {cpt_code} (all_categories: {use_all_categories})")
     
     instructions = f"""Here is the CPT code: <cpt_code>{cpt_code}</cpt_code>. 
     Here is the long procedure description: <long_description>{desc_long}</long_description>.
@@ -397,11 +423,17 @@ def run_claude_single_mode_assessment(cpt_code, desc_long, max_retries=5):
          "content": [{"text": "{"}] # initialize the JSON response to avoid preamble
         }]
     
+    # Determine which categories to expect in the response
+    if use_all_categories:
+        expected_categories = {**CATEGORY_NAMES, **CATEGORY_NAMES_OLD}
+    else:
+        expected_categories = category_names
+    
     for attempt in range(max_retries):
         try:
             response = bedrock_runtime.converse(
                 modelId="us.anthropic.claude-3-5-sonnet-20241022-v2:0",
-                system=[{"text": get_single_mode_prompt()}],
+                system=[{"text": get_single_mode_prompt(use_all_categories)}],
                 messages=messages,
                 inferenceConfig={
                     "maxTokens": 1000,
@@ -414,7 +446,7 @@ def run_claude_single_mode_assessment(cpt_code, desc_long, max_retries=5):
 
             # Convert boolean values to integers and ensure all expected fields exist
             results = {}
-            for category_name in category_names.values():
+            for category_name in expected_categories.values():
                 results[category_name] = 1 if json_output.get(category_name, False) else 0
             
             results['other_classification'] = 1 if json_output.get('other_classification', False) else 0
@@ -444,18 +476,18 @@ def run_claude_single_mode_assessment(cpt_code, desc_long, max_retries=5):
             
             if attempt == max_retries - 1:
                 logger.error(f"All {max_retries} retries failed for CPT {cpt_code}. Final error: {e}")
-                # Return null results for all categories
+                # Return null results for all expected categories
                 null_results = {}
-                for category_name in category_names.values():
+                for category_name in expected_categories.values():
                     null_results[category_name] = None
                 null_results['other_classification'] = None
                 null_results['multiple_outpatient_classification'] = None
                 return null_results
 
 
-def assess_single_mode(cpt_code, desc_long):
+def assess_single_mode(cpt_code, desc_long, use_all_categories=False):
     """Single mode assessment - one API call per CPT code"""
-    return run_claude_single_mode_assessment(cpt_code, desc_long)
+    return run_claude_single_mode_assessment(cpt_code, desc_long, use_all_categories)
 
 
 # =================================================================
@@ -481,22 +513,27 @@ def assess_single_mode(cpt_code, desc_long):
 #         return null_results
 
 
-def process_single_row_fixed(row_data, mode='multi'):
+def process_single_row_fixed(row_data, mode='multi', use_all_categories=False):
     """Process a single row - thread-safe version with configurable assessment mode"""
     index, cpt_code, desc_long = row_data
     try:
-        logger.debug(f"Processing CPT {cpt_code} at index {index} (mode: {mode})")
+        logger.debug(f"Processing CPT {cpt_code} at index {index} (mode: {mode}, all_categories: {use_all_categories})")
         if mode == 'single':
-            result = assess_single_mode(cpt_code, desc_long)
+            result = assess_single_mode(cpt_code, desc_long, use_all_categories)
         else:
             result = assess_all_categories(cpt_code, desc_long)
         logger.debug(f"Successfully processed CPT {cpt_code}")
         return index, result
     except Exception as e:
         logger.warning(f"Error processing row {index} (CPT {cpt_code}): {e}")
-        # Return None for all expected columns (8 likelihood + 2 classification)
+        # Return None for all expected columns
+        if use_all_categories and mode == 'single':
+            expected_categories = {**CATEGORY_NAMES, **CATEGORY_NAMES_OLD}
+        else:
+            expected_categories = category_names
+        
         null_results = {}
-        for category_name in category_names.values():
+        for category_name in expected_categories.values():
             null_results[category_name] = None
         null_results['other_classification'] = None
         null_results['multiple_outpatient_classification'] = None
@@ -507,7 +544,7 @@ def process_single_row_fixed(row_data, mode='multi'):
 # PARALLEL PROCESSING FUNCTIONS
 # =================================================================
 
-def apply_run_claude_parallel(df, max_workers=4, progress_interval=5, request_delay=0.1, save_progress=False, suffix="progress", mode='multi'):
+def apply_run_claude_parallel(df, max_workers=4, progress_interval=5, request_delay=0.1, save_progress=False, suffix="progress", mode='multi', use_all_categories=False):
     """
     Parallel version of the apply_run_claude function with rate limiting and configurable assessment mode
     
@@ -519,6 +556,7 @@ def apply_run_claude_parallel(df, max_workers=4, progress_interval=5, request_de
         save_progress: Whether to save intermediate results during processing
         suffix: Suffix for progress save files
         mode: Processing mode ('single' or 'multi')
+        use_all_categories: Whether to use all categories (1-28) in single mode
     
     Returns:
         Dictionary with all assessment results for each row
@@ -526,7 +564,10 @@ def apply_run_claude_parallel(df, max_workers=4, progress_interval=5, request_de
     api_calls_per_code = 1 if mode == 'single' else 8
     logger.info(f"Processing {len(df)} rows with {max_workers} parallel workers (mode: {mode})...")
     if mode == 'single':
-        logger.info(f"Each CPT code will be assessed with 1 API call (all categories at once)")
+        if use_all_categories:
+            logger.info(f"Each CPT code will be assessed with 1 API call (all 28 categories at once)")
+        else:
+            logger.info(f"Each CPT code will be assessed with 1 API call (8 categories at once)")
     else:
         logger.info(f"Each CPT code will be assessed against 8 categories (8 API calls per code)")
     logger.info(f"Total expected API calls: {len(df) * api_calls_per_code}")
@@ -540,8 +581,12 @@ def apply_run_claude_parallel(df, max_workers=4, progress_interval=5, request_de
     # Prepare data for parallel processing using reset indices
     row_data = [(idx, row['CPT Code'], row['Long']) for idx, row in df_reset.iterrows()]
     
-    # Initialize result dictionary for all columns (8 likelihood + 2 classifications)
-    all_column_names = list(category_names.values()) + ['other_classification','multiple_outpatient_classification']
+    # Initialize result dictionary for all columns
+    if use_all_categories and mode == 'single':
+        combined_names = {**CATEGORY_NAMES, **CATEGORY_NAMES_OLD}
+        all_column_names = list(combined_names.values()) + ['other_classification','multiple_outpatient_classification']
+    else:
+        all_column_names = list(category_names.values()) + ['other_classification','multiple_outpatient_classification']
     
     results = {col: [None] * len(df_reset) for col in all_column_names}
     
@@ -561,7 +606,7 @@ def apply_run_claude_parallel(df, max_workers=4, progress_interval=5, request_de
             if i > 0 and request_delay > 0:
                 time.sleep(request_delay)  # Rate limiting
             
-            future = executor.submit(process_single_row_fixed, data, mode)
+            future = executor.submit(process_single_row_fixed, data, mode, use_all_categories)
             future_to_index[future] = data[0]
             
             # Log submission progress for large batches
@@ -687,7 +732,7 @@ def save_interrupted_results_multi(original_df, suffix, s3_client):
 # MAIN PROCESSING FUNCTIONS
 # =================================================================
 
-def add_group_parallel_simple(output, suffix, max_workers=4, request_delay=0.1, save_progress=True, mode='multi'):
+def add_group_parallel_simple(output, suffix, max_workers=4, request_delay=0.1, save_progress=True, mode='multi', use_all_categories=False):
     """
     Drop-in replacement for add_group function with parallel processing and configurable assessment mode
     Enhanced with robust error handling and partial result saving
@@ -697,7 +742,13 @@ def add_group_parallel_simple(output, suffix, max_workers=4, request_delay=0.1, 
     original_output = output.copy()  # Keep original for error recovery
     
     try:
-        api_calls_text = "1 API call per CPT code" if mode == 'single' else "8 API calls per CPT code"
+        if mode == 'single' and use_all_categories:
+            api_calls_text = "1 API call per CPT code (all 28 categories)"
+        elif mode == 'single':
+            api_calls_text = "1 API call per CPT code (8 categories)"
+        else:
+            api_calls_text = "8 API calls per CPT code"
+            
         logger.info(f"Starting parallel processing of {len(output)} medical codes...")
         logger.info(f"Using {mode} mode assessment ({api_calls_text})")
         logger.info(f"Progress saving: {'Enabled' if save_progress else 'Disabled'}")
@@ -709,7 +760,8 @@ def add_group_parallel_simple(output, suffix, max_workers=4, request_delay=0.1, 
             request_delay=request_delay,
             save_progress=save_progress,
             suffix=suffix,
-            mode=mode
+            mode=mode,
+            use_all_categories=use_all_categories
         )
         
         # Add all result columns to DataFrame
@@ -1078,6 +1130,13 @@ def parse_arguments():
         help='Compare single vs multi mode results on 100 records (no partial saves)'
     )
     
+    parser.add_argument(
+        '--all-categories',
+        action='store_true',
+        default=False,
+        help='Use single mode with both new (1-8) and old (9-28) categories for comprehensive assessment'
+    )
+    
     return parser.parse_args()
 
 
@@ -1093,10 +1152,19 @@ if __name__ == "__main__":
     save_progress = not args.no_save_progress  # Default True unless explicitly disabled
     
     mode = getattr(args, 'mode', 'single')
+    use_all_categories = getattr(args, 'all_categories', False)
+    
+    # Validate argument combination
+    if use_all_categories and mode != 'single':
+        logger.error("--all-categories can only be used with --mode single")
+        logger.error("Use: python ai_review_aws.py --mode single --all-categories")
+        exit(1)
     
     timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     logger.info(f"Configuration: records={args.records}, max_workers={args.max_workers}, request_delay={args.request_delay}s")
     logger.info(f"Processing mode: {mode}")
+    if use_all_categories:
+        logger.info(f"All categories mode: Enabled (will use both new and old categories, 1-28)")
     logger.info(f"Progress saving: {'Enabled' if save_progress else 'Disabled'}")
     
     
@@ -1127,16 +1195,23 @@ if __name__ == "__main__":
             logger.info(f"  - {category_name}")
         logger.info("Plus: other_classification and multiple_outpatient_classification")
     else:
-        logger.info("Using SINGLE API CALL assessment: 1 API call per CPT code")
-        logger.info("Each CPT code assessed against all categories in one API call")
-        logger.info("Output will include 8 likelihood columns + other_classification + multiple_outpatient_classification")
+        if use_all_categories:
+            combined_names = {**CATEGORY_NAMES, **CATEGORY_NAMES_OLD}
+            logger.info("Using SINGLE API CALL assessment with ALL CATEGORIES: 1 API call per CPT code")
+            logger.info("Each CPT code assessed against all 28 categories in one API call")
+            logger.info(f"Output will include {len(combined_names)} likelihood columns + other_classification + multiple_outpatient_classification")
+            logger.info("Categories include both new (1-8) and old (9-28) classifications")
+        else:
+            logger.info("Using SINGLE API CALL assessment: 1 API call per CPT code")
+            logger.info("Each CPT code assessed against 8 categories in one API call")
+            logger.info("Output will include 8 likelihood columns + other_classification + multiple_outpatient_classification")
         logger.info("Procedures can belong to multiple categories simultaneously")
     
     # Adjust max_workers recommendation based on method
     api_calls_per_record = 1 if mode == 'single' else 8
     
     # Process records based on mode
-    suffix_mode = mode
+    suffix_mode = f"{mode}_all_categories" if use_all_categories else mode
     if args.full_processing:
         logger.info(f"Processing ALL records with {mode} mode assessment...")
         add_group_parallel_simple(
@@ -1145,17 +1220,19 @@ if __name__ == "__main__":
             max_workers=args.max_workers,
             request_delay=args.request_delay,
             save_progress=save_progress,
-            mode=mode
+            mode=mode,
+            use_all_categories=use_all_categories
         )
     else:
         logger.info(f"Processing {args.records} records with {mode} mode assessment...")
         add_group_parallel_simple(
-            input_df.head(args.records).copy(), 
+            input_df.sample(n=args.records, random_state=42).copy(), #            input_df.head(args.records).copy(), 
             f"parallel_aws_test_{args.records}_{suffix_mode}", 
             max_workers=args.max_workers,
             request_delay=args.request_delay,
             save_progress=save_progress,
-            mode=mode
+            mode=mode,
+            use_all_categories=use_all_categories
         )
     
     # Upload log file

@@ -156,34 +156,26 @@ CATEGORY_NAMES_OLD =  {
 
 
 
-def get_single_mode_category_text(combine_old= False):
-
-    """Generate the category definitions text for single mode prompt
-    """
-
+def get_single_mode_category_text(combine_old=False):
+    """Generate the category definitions text for single mode prompt"""
     category_text = "Category Definitions:\n\n"
     
     if combine_old:
-        CATEGORY_NAMES = {**CATEGORY_NAMES, **CATEGORY_NAMES_OLD}
-        CATEGORY_DESCRIPTIONS = {**CATEGORY_DESCRIPTIONS, **CATEGORY_DESCRIPTIONS_OLD}
+        combined_descriptions = {**CATEGORY_DESCRIPTIONS, **CATEGORY_DESCRIPTIONS_OLD}
+        categories_to_use = combined_descriptions
+    else:
+        categories_to_use = CATEGORY_DESCRIPTIONS
 
-
-    for i in range(1, len(CATEGORY_NAMES)+1):
-
+    for i in sorted(categories_to_use.keys()):
         # Extract just the category name and description, formatting for single mode
-
-        full_desc = CATEGORY_DESCRIPTIONS[i]
+        full_desc = categories_to_use[i]
 
         if full_desc.startswith("CATEGORY: "):
-
-        # Remove "CATEGORY: " prefix and reformat
-            category_name = full_desc.split('\n')[0].replace("CATEGORY:", "").upper()
-
-            description = '\n'.join(full_desc.split('\n')[1:])
-
-            category_text += f"{i}.{category_name}:{description}\n\n"
-
+            # Remove "CATEGORY: " prefix and reformat
+            category_name = full_desc.split('\n')[0].replace("CATEGORY: ", "").strip().upper()
+            description = '\n'.join(full_desc.split('\n')[1:]).strip()
+            category_text += f"{i}. {category_name}: {description}\n\n"
         else:
-            category_text += f"{i}.{full_desc}\n\n"
+            category_text += f"{i}. {full_desc}\n\n"
 
     return category_text.strip()
