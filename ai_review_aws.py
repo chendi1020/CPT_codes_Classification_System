@@ -1035,36 +1035,6 @@ def log_results_summary(df):
         
 
 
-# =================================================================
-# TESTING AND DEBUGGING FUNCTIONS
-# =================================================================
-
-def test_single_cpt_assessment(cpt_code="12345", desc_long="Test procedure"):
-    """Test function to debug the assessment process for a single CPT code"""
-    logger.info(f"=== Testing single CPT assessment ===")
-    logger.info(f"CPT Code: {cpt_code}")
-    logger.info(f"Description: {desc_long}")
-    
-    try:
-        # Test the full assessment process
-        logger.info("Testing assess_all_categories function...")
-        result = assess_all_categories(cpt_code, desc_long)
-        logger.info(f"Assessment result: {result}")
-        
-        # Test individual category assessment
-        logger.info("Testing individual category assessment...")
-        test_result = run_claude_category_assessment(cpt_code, desc_long, 1)
-        logger.info(f"Category 1 result: {test_result}")
-        
-        return result
-        
-    except Exception as e:
-        logger.error(f"Error in test assessment: {e}")
-        import traceback
-        logger.error(f"Full traceback: {traceback.format_exc()}")
-        raise
-
-
 
 
 # =================================================================
