@@ -119,9 +119,8 @@ CATEGORY_NAMES = {
 3: "likely_urology",
 4: "likely_pulmonology",
 5: "likely_general_surgery",
-6: "likely_dialysis",
-7: "likely_medical_orthopedics",
-8: "likely_orthopedic_surgery",
+6: "likely_medical_orthopedics",
+7: "likely_orthopedic_surgery",
 }
 
 CATEGORY_NAMES_OLD =  {
@@ -146,7 +145,6 @@ CATEGORY_NAMES_OLD =  {
     27: "likely_podiatry",
     28: "likely_therapies_rehabilitation"
 }
-
 
 
 def get_single_mode_category_text(combine_old=False):
