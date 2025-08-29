@@ -121,6 +121,7 @@ def get_input_data():
         'only_in_complete_list': 0,
         'only_in_cpt_rollup': 0, 
         'zero_claim_count': 0,
+        'low_claim_count': 0,
         'missing_claim_count': 0,
         'masked_claim_count': 0
     }
@@ -129,6 +130,7 @@ def get_input_data():
         'only_in_complete_list': [],
         'only_in_cpt_rollup': [],
         'zero_claim_count': [],
+        'low_claim_count': [],
         'missing_claim_count': [], 
         'masked_claim_count': []
     }
@@ -157,7 +159,12 @@ def get_input_data():
     zero_claims = valid_records[valid_records["n_claims"] == 0]
     exclusion_counts['zero_claim_count'] = len(zero_claims)
     excluded_codes['zero_claim_count'] = zero_claims['CPT Code'].unique().tolist()
-        
+
+    # Check for low claim counts
+    low_claims = valid_records[(valid_records["n_claims"] > 10) & (valid_records["n_claims"] < 50)]
+    exclusion_counts['low_claim_count'] = len(low_claims)
+    excluded_codes['low_claim_count'] = low_claims['CPT Code'].unique().tolist()
+
     # Check for missing claim counts (NaN, None, empty)
     missing_claims = valid_records[valid_records["n_claims"].isna()]
     exclusion_counts['missing_claim_count'] = len(missing_claims)
@@ -171,6 +178,7 @@ def get_input_data():
     # Filter out all exclusion criteria
     final_records = valid_records[
             (valid_records["n_claims"] != 0) & 
+            (valid_records["n_claims"] >= 50) &
             (~valid_records["n_claims"].isna()) & 
             (valid_records["n_claims"].astype(str).str.upper() != 'MASKED')].copy()
         
