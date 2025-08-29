@@ -18,7 +18,6 @@ Outpatient neurology focuses on diagnosing and treating disorders of the nervous
 traumatic brain injuries and other cranial or nervous system disorders
 - Outpatient diagnostic tests range from nerve conduction studies (NCS/EMG), electroencephalograms (EEG), Autonomic reflex testing, sensory testing for pain, temperature, or vibration, and Botulinum Toxin Injections 
 used for chronic migraine, dystonia, spasticity, and hemifacial spasm. Performs autonomic testing, which assesses the function of the autonomic nervous system. 
-
 Do not include any surgical procedures. Do not include procedures that require general anesthesia or intra operative and post procedure monitoring. Surgical procedures include those that a neurosurgeon would provide 
 [for example, Craniotomy, Endoscopic Brain Surgery, Aneurysm Clipping, Hydrocephalus Shunt Placement, Lesionectomy, Deep Brain Stimulation (DBS), Carotid Endarterectomy, Laminectomy, Discectomy, Spinal Fusion, Spinal 
 Tumor Resection, or nerve repair ].""",
@@ -62,12 +61,7 @@ Outpatient general surgery involves surgical procedures that allow patients to r
 - Some common Outpatient General Surgery Procedures include gallbladder removal, hemorrhoid removal, hernia repair, removal of breast, axial or back lesions, colonoscopy, endoscopy, tonsillectomy""",
 
 
-6: """CATEGORY: Dialysis
-
-Included under nephrology""",
-
-
-7: """CATEGORY: Medical Orthopedics
+6: """CATEGORY: Medical Orthopedics
 
 Medical Orthopedics focuses on non-surgical management of musculoskeletal conditions
 
@@ -79,7 +73,7 @@ Facet joint injections, Epidural injections including cervical and lumbar epidur
 Do not include surgical procedures. Surgical procedures that are commonly performed by an orthopedic surgeon should be excluded [for example, major joint and limb surgeries amputation, disarticulation, reimplantation, 
 arthroplasty, or bone grafting and reconstruction]""",
 
-8: """CATEGORY: Orthopedic Surgery
+7: """CATEGORY: Orthopedic Surgery
 
 Outpatient orthopedic surgery address musculoskeletal conditions affecting bones, joints, ligaments, or tendons through minimally invasive surgical intervention 
 
