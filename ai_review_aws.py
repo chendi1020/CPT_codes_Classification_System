@@ -1,5 +1,6 @@
 import os
 import pandas as pd
+import numpy as np
 import boto3 
 import json
 import io
@@ -161,7 +162,22 @@ def get_input_data():
     excluded_codes['zero_claim_count'] = zero_claims['CPT Code'].unique().tolist()
 
     # Check for low claim counts
-    low_claims = valid_records[(valid_records["n_claims"] > 10) & (valid_records["n_claims"] < 50)]
+    # Create new dataframe consisting of only numeric 'n_claims' rows
+    num_claims = valid_records[
+        (valid_records["n_claims"].astype(str).str.upper() != "MASKED") &
+        (valid_records["n_claims"].notna())
+    ]
+    # Convert numeric values that look like string ('1,234') to numeric, remove more potential NAs and
+    # convert to int
+    num_claims["n_claims"] = (
+        num_claims["n_claims"]
+        .astype(str)
+        .str.replace(",", "")
+        .replace("", np.nan)  # Replace empty strings with NaN
+        .dropna()             # Drop any remaining NaNs
+        .astype(int)
+    )
+    low_claims = num_claims[(num_claims["n_claims"] > 10) & (num_claims["n_claims"] < 50)]
     exclusion_counts['low_claim_count'] = len(low_claims)
     excluded_codes['low_claim_count'] = low_claims['CPT Code'].unique().tolist()
 
@@ -175,13 +191,21 @@ def get_input_data():
     exclusion_counts['masked_claim_count'] = len(masked_claims)
     excluded_codes['masked_claim_count'] = masked_claims['CPT Code'].unique().tolist()
         
-    # Filter out all exclusion criteria
+    # Filter out most exclusion criteria
     final_records = valid_records[
-            (valid_records["n_claims"] != 0) & 
-            (valid_records["n_claims"] >= 50) &
+            (valid_records["n_claims"] != 0) &
             (~valid_records["n_claims"].isna()) & 
             (valid_records["n_claims"].astype(str).str.upper() != 'MASKED')].copy()
-        
+
+    # Filter out 'low claims' exclusion criteria
+    final_records["n_claims"] = (
+        final_records["n_claims"].astype(str)
+        .str.replace(",", "")
+        .replace("", np.nan)  # Replace empty strings with NaN
+        .dropna()             # Drop any remaining NaNs
+        .astype(int)
+    )
+    final_records = final_records[final_records["n_claims"] >= 50]
 
     # Keep only original complete_list columns
     cols_keep = complete_list.columns.tolist()
