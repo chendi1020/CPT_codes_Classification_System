@@ -111,7 +111,17 @@ def get_input_data():
     cpt_rollup = pd.read_excel(read_xlsx_s3(object_key="input/215_cpt_rollup_analyze.xlsx"), sheet_name="cp_ffs")
     cpt_rollup["HCPCS_CD"] = cpt_rollup["HCPCS_CD"].astype(str).str.strip()
     logger.info(f"Loaded {len(cpt_rollup)} records from CPT rollup data")
-    cpt_rollup = cpt_rollup[cpt_rollup['in_sl_file'] == 0] # Filter to only CPT codes that aren't already assigned to one of the 'old' SLs
+
+    # Add percentile rank for n_claims
+    cpt_rollup['n_claims'] = cpt_rollup['n_claims'].astype(str).str.upper().replace({"MASKED": np.nan}) # Replace 'Masked' with NaN for ranking
+    cpt_rollup['n_claims'] = cpt_rollup['n_claims'].str.replace(",", "").replace("", np.nan)  # Remove commas and replace empty strings with NaN
+    cpt_rollup['n_claims'] = cpt_rollup['n_claims'].astype(float)
+    tot_cpt_count = sum([ct for ct in cpt_rollup['n_claims'].values if ~np.isnan(ct)])
+    cpt_rollup['percent'] = (cpt_rollup['n_claims'] / tot_cpt_count) if tot_cpt_count > 0 else 0
+    cpt_rollup = cpt_rollup.sort_values(by='percent', ascending=True)
+    cpt_rollup['cumulative_percent'] = cpt_rollup['percent'].cumsum()
+
+    cpt_rollup = cpt_rollup[(cpt_rollup['service_line'] == "Orthopedics and Sports Medicine") | (cpt_rollup['service_line'].isna())] # Filter to only CPT codes that aren't already assigned to one of the 'old' SLs
     logger.info(f"{len(cpt_rollup)} records remain after filtering out codes already in old SLs")
     
     # Merge datasets with indicator to track source
@@ -124,7 +134,6 @@ def get_input_data():
         'only_in_complete_list': 0,
         'only_in_cpt_rollup': 0, 
         'zero_claim_count': 0,
-        'low_claim_count': 0,
         'missing_claim_count': 0,
         'masked_claim_count': 0
     }
@@ -133,7 +142,6 @@ def get_input_data():
         'only_in_complete_list': [],
         'only_in_cpt_rollup': [],
         'zero_claim_count': [],
-        'low_claim_count': [],
         'missing_claim_count': [], 
         'masked_claim_count': []
     }
@@ -163,26 +171,6 @@ def get_input_data():
     exclusion_counts['zero_claim_count'] = len(zero_claims)
     excluded_codes['zero_claim_count'] = zero_claims['CPT Code'].unique().tolist()
 
-    # Check for low claim counts
-    # Create new dataframe consisting of only numeric 'n_claims' rows
-    num_claims = valid_records[
-        (valid_records["n_claims"].astype(str).str.upper() != "MASKED") &
-        (valid_records["n_claims"].notna())
-    ]
-    # Convert numeric values that look like string ('1,234') to numeric, remove more potential NAs and
-    # convert to int
-    num_claims["n_claims"] = (
-        num_claims["n_claims"]
-        .astype(str)
-        .str.replace(",", "")
-        .replace("", np.nan)  # Replace empty strings with NaN
-        .dropna()             # Drop any remaining NaNs
-        .astype(int)
-    )
-    low_claims = num_claims[(num_claims["n_claims"] > 10) & (num_claims["n_claims"] < 50)]
-    exclusion_counts['low_claim_count'] = len(low_claims)
-    excluded_codes['low_claim_count'] = low_claims['CPT Code'].unique().tolist()
-
     # Check for missing claim counts (NaN, None, empty)
     missing_claims = valid_records[valid_records["n_claims"].isna()]
     exclusion_counts['missing_claim_count'] = len(missing_claims)
@@ -198,16 +186,6 @@ def get_input_data():
             (valid_records["n_claims"] != 0) &
             (~valid_records["n_claims"].isna()) & 
             (valid_records["n_claims"].astype(str).str.upper() != 'MASKED')].copy()
-
-    # Filter out 'low claims' exclusion criteria
-    final_records["n_claims"] = (
-        final_records["n_claims"].astype(str)
-        .str.replace(",", "")
-        .replace("", np.nan)  # Replace empty strings with NaN
-        .dropna()             # Drop any remaining NaNs
-        .astype(int)
-    )
-    final_records = final_records[final_records["n_claims"] >= 50]
 
     # Keep only original complete_list columns
     cols_keep = complete_list.columns.tolist()
@@ -235,8 +213,8 @@ def get_input_data():
         logger.info(f"\nCPT codes only in CPT Rollup ({len(excluded_codes['only_in_cpt_rollup'])} codes):")
         code_lst = excluded_codes['only_in_cpt_rollup']
         logger.info(f"  {','.join(code_lst)}")
-   
-          
+
+    final_records = final_records.merge(cpt_rollup[['HCPCS_CD', 'service_line', 'n_claims', 'percent', 'cumulative_percent']], left_on='CPT Code', right_on='HCPCS_CD').drop('HCPCS_CD', axis=1)
     logger.info("\n=== DATA LOADING COMPLETE ===")
     return final_records
 
