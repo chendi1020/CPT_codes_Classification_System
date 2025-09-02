@@ -58,7 +58,8 @@ Outpatient pulmonology focuses on diagnosing, treating, and managing lung and re
 Outpatient general surgery involves surgical procedures that allow patients to return home the same day, avoiding overnight hospital stays often referred to as same-day or ambulatory surgery
 
 - Covers a wide range of procedures related to the abdomen, breast, head and neck, blood vessels, and digestive tract, as well as treatment for injuries, deformities, and other conditions needing surgical intervention.
-- Some common Outpatient General Surgery Procedures include gallbladder removal, hemorrhoid removal, hernia repair, removal of breast, axial or back lesions, colonoscopy, endoscopy, tonsillectomy""",
+- Some common Outpatient General Surgery Procedures include gallbladder removal, hemorrhoid removal, hernia repair, removal of breast, axial or back lesions, colonoscopy, endoscopy, tonsillectomy
+- These services are performed in an outpatient surgical clinic, a same day clinic, or an ambulatory surgery clinic""",
 
 
 6: """CATEGORY: Medical Orthopedics
@@ -66,9 +67,9 @@ Outpatient general surgery involves surgical procedures that allow patients to r
 Medical Orthopedics focuses on non-surgical management of musculoskeletal conditions
 
 - Address issues with bones, joints, ligaments, tendons, and muscles. Covers care for arthritis, joint inflammation, tendonitis, bursitis, back pain, fractures, sprains, strains, dislocations, bone or joint infections
-
 - Commonly performs booting, bracing or casting, injections like cortisone shots to reduce pain and inflammation in joints, including the hands, hip, knee, shoulder, spine, and wrist, Gel injections (viscosupplementation), 
 Facet joint injections, Epidural injections including cervical and lumbar epidural injections, nerve blocks, and fluid drainage or joint aspiration.
+- These services would NOT be performed in an outpatient surgical clinic, a same day clinic, or an ambulatory surgery clinic, but would rather take place during an outpatient office visit.
 
 Do not include surgical procedures. Surgical procedures that are commonly performed by an orthopedic surgeon should be excluded [for example, major joint and limb surgeries amputation, disarticulation, reimplantation, 
 arthroplasty, or bone grafting and reconstruction]""",
@@ -78,11 +79,12 @@ arthroplasty, or bone grafting and reconstruction]""",
 Outpatient orthopedic surgery address musculoskeletal conditions affecting bones, joints, ligaments, or tendons through minimally invasive surgical intervention 
 
 - Common procedures include Rotator Cuff Repair, Ligament Repair, Hand, Wrist, Foot, and Ankle Surgeries including arthroscopy.
-
 - Orthopedic surgeons perform minimally invasive arthroscopic surgeries to fracture repairs and joint replacements. Some common procedures include knee, hip, and 
 shoulder arthroscopy, fracture repair with screws, pins, or plates, tendon or ligament repair for example ACL reconstruction or rotator cuff repair, foot and ankle 
 surgery like bunionectomies, toe deformity correction, and hand and wrist surgery like carpal tunnel release, trigger finger release, minor amputations, such as a toe 
-amputation as well as wound debridement for conditions such as osteomyelitis."""
+amputation as well as wound debridement for conditions such as osteomyelitis.
+- These services are performed in an outpatient surgical clinic, a same day clinic, or an ambulatory surgery clinic
+"""
 
 }
 
