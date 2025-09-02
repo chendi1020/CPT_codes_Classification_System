@@ -111,6 +111,8 @@ def get_input_data():
     cpt_rollup = pd.read_excel(read_xlsx_s3(object_key="input/215_cpt_rollup_analyze.xlsx"), sheet_name="cp_ffs")
     cpt_rollup["HCPCS_CD"] = cpt_rollup["HCPCS_CD"].astype(str).str.strip()
     logger.info(f"Loaded {len(cpt_rollup)} records from CPT rollup data")
+    cpt_rollup = cpt_rollup[cpt_rollup['in_sl_file'] == 0] # Filter to only CPT codes that aren't already assigned to one of the 'old' SLs
+    logger.info(f"{len(cpt_rollup)} records remain after filtering out codes already in old SLs")
     
     # Merge datasets with indicator to track source
     logger.info("Merging datasets...")
@@ -265,7 +267,7 @@ def get_category_prompt(category_num):
 
 
 # Updated system prompts for each category
-category_prompts = {i: get_category_prompt(i) for i in range(1, 9)}
+category_prompts = {i: get_category_prompt(i) for i in range(1, 8)}
 
 # Category names for column headers (simplified to just likelihood)
 category_names = CATEGORY_NAMES
@@ -308,7 +310,6 @@ Instructions:
     "likely_urology": <boolean>, 
     "likely_pulmonology": <boolean>,
     "likely_general_surgery": <boolean>,
-    "likely_dialysis": <boolean>,
     "likely_medical_orthopedics": <boolean>,
     "likely_orthopedic_surgery": <boolean>,
     "other_classification": <boolean>,
