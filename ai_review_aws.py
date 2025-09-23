@@ -4,7 +4,6 @@ import boto3
 import json
 import io
 from datetime import datetime
-from secret_config import Secret_access_key, Access_key_ID
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import time
 import logging
@@ -79,9 +78,7 @@ def read_xlsx_s3(object_key,bucket_name= "test-ssh-python"):
 
 # Initiate a bedrock session
 bedrock_runtime = boto3.client("bedrock-runtime",
-                               region_name = "us-east-1",
-                               aws_access_key_id = Access_key_ID,
-                               aws_secret_access_key = Secret_access_key)
+                               region_name = "us-east-1")
 
 
 # =================================================================
