@@ -7,60 +7,14 @@ import io
 from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor, as_completed
 import time
-import logging
+from utils.logging_util import setup_logging
 import argparse
 from category_definition import get_single_mode_category_text, CATEGORY_DESCRIPTIONS, CATEGORY_NAMES, CATEGORY_DESCRIPTIONS_OLD, CATEGORY_NAMES_OLD
+from utils.output_s3_by_branch import upload_to_s3_with_branch
 
 
-# =================================================================
-# LOGGING CONFIGURATION
-# =================================================================
 
-def setup_logging(log_level=logging.INFO):
-    """
-    Setup comprehensive logging with file output and console output
-    """
-    # Create logs directory if it doesn't exist
-    os.makedirs('logs', exist_ok=True)
-    
-    # Generate timestamped log filename
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    log_filename = f"logs/medical_coding_processing_{timestamp}.log"
-    
-    # Create logger
-    logger = logging.getLogger('medical_coding')
-    logger.setLevel(log_level)
-    
-    # Clear any existing handlers
-    logger.handlers.clear()
-    
-    # Create formatters
-    detailed_formatter = logging.Formatter(
-        '%(asctime)s | %(levelname)-8s | %(funcName)-20s| %(message)s',
-        datefmt='%Y-%m-%d %H:%M:%S'
-    )
 
-    
-    # File handler (detailed logging)
-    file_handler = logging.FileHandler(log_filename, mode='w', encoding='utf-8')
-    file_handler.setLevel(logging.DEBUG)
-    file_handler.setFormatter(detailed_formatter)
-    logger.addHandler(file_handler)
-    
-    stream_handler = logging.StreamHandler()
-    stream_handler.setFormatter(detailed_formatter)
-    
-    logger.addHandler(stream_handler)
-    
- 
-    # Store log filename for later S3 upload
-    logger.log_filename = log_filename
-    
-    logger.info("="*80)
-    logger.info("MEDICAL CODING PROCESSING STARTED")
-    logger.info("="*80)
-    
-    return logger
 
 # Initialize logger
 logger = setup_logging()
@@ -705,7 +659,7 @@ def save_partial_results_multi(df, results_dict, suffix, completed_count, s3_cli
         
         # Upload to S3
         if s3_client:
-            s3_client.upload_file(filename, "test-ssh-python", filename)
+            upload_to_s3_with_branch(filename, base_path="Report", logger= logger)
             logger.info(f"Saved progress: {filename} ({completed_count} records processed)")
         
     except Exception as e:
@@ -731,7 +685,8 @@ def save_interrupted_results_multi(original_df, suffix, s3_client):
     df_save['processing_status'] = 'interrupted'
     
     df_save.to_excel(filename, index=False)
-    s3_client.upload_file(filename, "test-ssh-python", filename)
+
+    upload_to_s3_with_branch(filename, base_path="Report", logger= logger)
     logger.info(f"Saved interrupted session data: {filename}")
     return filename
 
@@ -781,7 +736,7 @@ def add_group_parallel_simple(output, suffix, max_workers=4, request_delay=0.1, 
         filename = f"procedure_service_line_group_AI_review_{today}_{suffix}.xlsx"
         output.to_excel(filename, index=False)
         
-        s3.upload_file(filename, "test-ssh-python", filename)
+        upload_to_s3_with_branch(filename, base_path="Report", logger= logger)
         
         logger.info(f"Successfully saved {filename} and uploaded to S3")
         
@@ -811,7 +766,8 @@ def add_group_parallel_simple(output, suffix, max_workers=4, request_delay=0.1, 
                 timestamp = datetime.now().strftime("%H%M%S")
                 filename = f"procedure_service_line_group_AI_review_{today}_{suffix}_error_recovery_{timestamp}.xlsx"
                 output.to_excel(filename, index=False)
-                s3.upload_file(filename, "test-ssh-python", filename)
+
+                upload_to_s3_with_branch(filename, base_path="Report", logger= logger)
                 logger.info(f"Saved partial results to {filename}")
             else:
                 # No partial results, save original data for manual retry
@@ -975,10 +931,10 @@ def compare_single_vs_multi_modes(input_df, n_records=100, max_workers=4, reques
     single_df.to_excel(single_filename, index=False)
     multi_df.to_excel(multi_filename, index=False)
     
-    # Upload to S3
-    s3 = boto3.client('s3')
-    s3.upload_file(single_filename, "test-ssh-python", single_filename)
-    s3.upload_file(multi_filename, "test-ssh-python", multi_filename)
+
+    upload_to_s3_with_branch(single_filename, base_path= "Report", logger= logger)
+    upload_to_s3_with_branch(multi_filename, base_path= "Report", logger= logger)
+    
     
     logger.info(f"\n=== FILES SAVED ===")
     logger.info(f"Single mode results: {single_filename}")
@@ -1087,14 +1043,14 @@ def parse_arguments():
     parser.add_argument(
         '--save-progress',
         action='store_true',
-        default=True,
+        default=False,
         help='Save intermediate results during processing (recommended for long runs)'
     )
     
     parser.add_argument(
         '--no-save-progress',
         action='store_true',
-        default=False,
+        default=True,
         help='Disable intermediate progress saving (faster but riskier)'
     )
     
@@ -1219,6 +1175,5 @@ if __name__ == "__main__":
     
     # Upload log file
     s3_log_key = f"logs/medical_coding_processing_{timestamp}.log"
-    logger.info(f"Uploading log file to S3: s3://test-ssh-python/{s3_log_key}")
-    s3 = boto3.client('s3')
-    s3.upload_file(logger.log_filename, "test-ssh-python", s3_log_key)
+
+    upload_to_s3_with_branch(logger.log_filename, base_path= "LOGS", logger= logger)
