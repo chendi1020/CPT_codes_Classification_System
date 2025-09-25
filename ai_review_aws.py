@@ -1101,7 +1101,7 @@ def parse_arguments():
     parser.add_argument(
         '--mode',
         choices=['single', 'multi'],
-        default='multi',
+        default='single',
         help='Processing mode: "single" for one API call per CPT (assess all categories at once), "multi" for 8 API calls per CPT (assess each category separately, default)'
     )
     
