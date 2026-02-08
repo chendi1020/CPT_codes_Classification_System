@@ -9,7 +9,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 import time
 from utils.logging_util import setup_logging
 import argparse
-from category_definition import get_single_mode_category_text, CATEGORY_DESCRIPTIONS, CATEGORY_NAMES, CATEGORY_DESCRIPTIONS_OLD, CATEGORY_NAMES_OLD
+from category_definition import get_single_mode_category_text, CATEGORY_DESCRIPTIONS, CATEGORY_NAMES, CATEGORY_NAMES_OLD
 from utils.output_s3_by_branch import upload_to_s3_with_branch
 
 
@@ -23,6 +23,8 @@ logger = setup_logging()
 # =================================================================
 # AWS CONFIGURATION
 # =================================================================
+
+MODEL_ID = "us.anthropic.claude-3-5-sonnet-20241022-v2:0"
 
 # read xlsx from S3
 def read_xlsx_s3(object_key,bucket_name= "test-ssh-python"):
@@ -196,7 +198,7 @@ def get_category_prompt(category_num):
 
 
 # Updated system prompts for each category
-category_prompts = {i: get_category_prompt(i) for i in range(1, 8)}
+category_prompts = {i: get_category_prompt(i) for i in CATEGORY_NAMES}
 
 # Category names for column headers (simplified to just likelihood)
 category_names = CATEGORY_NAMES
@@ -230,17 +232,13 @@ Instructions:
 - A procedure can belong to multiple categories - this is expected and should be marked accordingly
 """
     else:
+        category_fields = ",\n    ".join([f'"{name}": <boolean>' for name in CATEGORY_NAMES.values()])
+
         return f"""You are a medical coding assistant. Your task is to assess whether a medical procedure belongs to multiple service line categories simultaneously, and return your assessment using the following JSON template:
 
 <json>
 {{
-    "likely_neurology": <boolean>,
-    "likely_nephrology": <boolean>,
-    "likely_urology": <boolean>, 
-    "likely_pulmonology": <boolean>,
-    "likely_general_surgery": <boolean>,
-    "likely_medical_orthopedics": <boolean>,
-    "likely_orthopedic_surgery": <boolean>,
+    {category_fields},
     "other_classification": <boolean>,
     "multiple_outpatient_classification": <boolean>
 }}
@@ -252,7 +250,7 @@ IMPORTANT: A procedure can belong to MULTIPLE categories. Mark ALL applicable ca
 
 Instructions:
 - Mark likely_[category] as true if the procedure is likely to belong to that category
-- Mark other_classification as true ONLY if none of the 8 specific categories apply
+- Mark other_classification as true ONLY if none of the {len(CATEGORY_NAMES)} specific categories apply
 - Mark multiple_outpatient_classification as true if more than one category is marked as true (excluding other_classification)
 - A procedure can belong to multiple categories - this is expected and should be marked accordingly
 """
@@ -262,40 +260,27 @@ Instructions:
 # CORE ASSESSMENT FUNCTIONS
 # =================================================================
 
-def run_claude_category_assessment(cpt_code, desc_long, category_num, max_retries=5):
+def _call_bedrock_with_retry(system_prompt, messages, cpt_code, context_label="", max_retries=5):
     """
-    Enhanced version of run_claude for category likelihood assessment
-    
-    Args:
-        cpt_code (str): The CPT code to assess
-        desc_long (str): The long description of the procedure
-        category_num (int): The category number (1-8) to assess against
-        max_retries (int): Maximum number of retry attempts
-    
-    Returns:
-        bool or None: True if likely to belong to category, False if not, None if failed
-    """
-    
-    logger.debug(f"Assessing CPT {cpt_code} for category {category_num}")
-    
-    instructions = f"""Here is the CPT code: <cpt_code>{cpt_code}</cpt_code>. 
-    Here is the long procedure description: <long_description>{desc_long}</long_description>.
-    
-    Assess whether this procedure is likely to belong to the specified category.
-    """
+    Call Bedrock API with retry logic and exponential backoff.
 
-    messages = [
-        {"role": "user", 
-         "content": [{"text": instructions}]},
-        {"role": "assistant", 
-         "content": [{"text": "{"}] # initialize the JSON response to avoid preamble
-        }]
-    
+    Args:
+        system_prompt (str): The system prompt to use
+        messages (list): The conversation messages
+        cpt_code (str): CPT code (for logging)
+        context_label (str): Additional context for log messages (e.g. "category 3")
+        max_retries (int): Maximum retry attempts
+
+    Returns:
+        dict: Parsed JSON response, or None if all retries failed
+    """
+    label = f"CPT {cpt_code} {context_label}".strip()
+
     for attempt in range(max_retries):
         try:
             response = bedrock_runtime.converse(
-                modelId="us.anthropic.claude-3-5-sonnet-20241022-v2:0",
-                system=[{"text": category_prompts[category_num]}],
+                modelId=MODEL_ID,
+                system=[{"text": system_prompt}],
                 messages=messages,
                 inferenceConfig={
                     "maxTokens": 1000,
@@ -304,175 +289,143 @@ def run_claude_category_assessment(cpt_code, desc_long, category_num, max_retrie
             )
 
             response_text = response['output']['message']['content'][0]['text']
-            json_output = json.loads("{" + response_text.split("}", 1)[0] + "}")
+            return json.loads("{" + response_text.split("}", 1)[0] + "}")
 
-            result = json_output['is_likely']
-            logger.debug(f"CPT {cpt_code} category {category_num}: {result}")
-            return result
-            
         except Exception as e:
             error_str = str(e)
-            
-            # Handle specific AWS errors with longer delays
+
             if "ServiceUnavailableException" in error_str or "Too many connections" in error_str:
-                wait_time = (2 ** attempt) + 2  # Exponential backoff starting at 3 seconds
-                logger.warning(f"Connection limit hit for CPT {cpt_code} category {category_num}, attempt {attempt + 1}/{max_retries}. Waiting {wait_time}s...")
+                wait_time = (2 ** attempt) + 2
+                logger.warning(f"Connection limit hit for {label}, attempt {attempt + 1}/{max_retries}. Waiting {wait_time}s...")
                 time.sleep(wait_time)
             elif "ThrottlingException" in error_str or "TooManyRequestsException" in error_str:
-                wait_time = (2 ** attempt) + 1  # Exponential backoff for throttling
-                logger.warning(f"Throttling detected for CPT {cpt_code} category {category_num}, attempt {attempt + 1}/{max_retries}. Waiting {wait_time}s...")
+                wait_time = (2 ** attempt) + 1
+                logger.warning(f"Throttling detected for {label}, attempt {attempt + 1}/{max_retries}. Waiting {wait_time}s...")
                 time.sleep(wait_time)
             else:
-                # For other errors, shorter delay
                 wait_time = 1 * (attempt + 1)
-                logger.warning(f"Attempt {attempt + 1}/{max_retries} failed for CPT {cpt_code} category {category_num}: {e}")
+                logger.warning(f"Attempt {attempt + 1}/{max_retries} failed for {label}: {e}")
                 if attempt < max_retries - 1:
                     time.sleep(wait_time)
-            
+
             if attempt == max_retries - 1:
-                logger.error(f"All {max_retries} retries failed for CPT {cpt_code} category {category_num}. Final error: {e}")
+                logger.error(f"All {max_retries} retries failed for {label}. Final error: {e}")
                 return None
 
 
+def run_claude_category_assessment(cpt_code, desc_long, category_num, max_retries=5):
+    """
+    Assess whether a CPT code belongs to a specific category.
+
+    Args:
+        cpt_code (str): The CPT code to assess
+        desc_long (str): The long description of the procedure
+        category_num (int): The category number (1-7) to assess against
+        max_retries (int): Maximum number of retry attempts
+
+    Returns:
+        bool or None: True if likely to belong to category, False if not, None if failed
+    """
+    logger.debug(f"Assessing CPT {cpt_code} for category {category_num}")
+
+    instructions = f"""Here is the CPT code: <cpt_code>{cpt_code}</cpt_code>.
+    Here is the long procedure description: <long_description>{desc_long}</long_description>.
+
+    Assess whether this procedure is likely to belong to the specified category.
+    """
+
+    messages = [
+        {"role": "user",
+         "content": [{"text": instructions}]},
+        {"role": "assistant",
+         "content": [{"text": "{"}]
+        }]
+
+    json_output = _call_bedrock_with_retry(
+        category_prompts[category_num], messages, cpt_code,
+        context_label=f"category {category_num}", max_retries=max_retries
+    )
+
+    if json_output is None:
+        return None
+
+    result = json_output['is_likely']
+    logger.debug(f"CPT {cpt_code} category {category_num}: {result}")
+    return result
+
+
 def assess_all_categories(cpt_code, desc_long):
-    """Assess a single CPT code against all 8 categories"""
+    """Assess a single CPT code against all categories"""
     results = {}
-    
-    for category_num in range(1, 9):
+
+    for category_num in CATEGORY_NAMES:
         try:
             is_likely = run_claude_category_assessment(cpt_code, desc_long, category_num)
-            
-            # Store results using category names
+
             category_name = category_names[category_num]
             results[category_name] = 1 if is_likely else 0
-            
-            # Small delay between category assessments for the same CPT code
+
             time.sleep(0.1)
-            
+
         except Exception as e:
             logger.warning(f"Error assessing CPT {cpt_code} for category {category_num}: {e}")
-            category_name = category_names[category_num] 
+            category_name = category_names[category_num]
             results[category_name] = None
-    
-    # Calculate multiple_outpatient_classification: 1 if any category is True, 0 otherwise
-    true_categories = [val for val in results.values() if val ==1]
-    multiple_outpatient_classification = 1 if len(true_categories) > 1 else 0
-    
-    other_classification = 1 if len(true_categories) == 0 else 0
-    
-    # Add the other and multiple classification result
-    results['other_classification'] = other_classification
-    results['multiple_outpatient_classification'] = multiple_outpatient_classification
-    
+
+    true_categories = [val for val in results.values() if val == 1]
+    results['other_classification'] = 1 if len(true_categories) == 0 else 0
+    results['multiple_outpatient_classification'] = 1 if len(true_categories) > 1 else 0
+
     return results
 
 
 def run_claude_single_mode_assessment(cpt_code, desc_long, use_all_categories=False, max_retries=5):
     """Single API call to assess CPT code against all categories at once"""
-    
     logger.debug(f"Single mode assessment for CPT {cpt_code} (all_categories: {use_all_categories})")
-    
-    instructions = f"""Here is the CPT code: <cpt_code>{cpt_code}</cpt_code>. 
+
+    instructions = f"""Here is the CPT code: <cpt_code>{cpt_code}</cpt_code>.
     Here is the long procedure description: <long_description>{desc_long}</long_description>.
-    
+
     Assess whether this procedure belongs to each of the service line categories. Mark ALL applicable categories as true. If none apply, mark other_classification as true.
     """
 
     messages = [
-        {"role": "user", 
+        {"role": "user",
          "content": [{"text": instructions}]},
-        {"role": "assistant", 
-         "content": [{"text": "{"}] # initialize the JSON response to avoid preamble
+        {"role": "assistant",
+         "content": [{"text": "{"}]
         }]
-    
-    # Determine which categories to expect in the response
+
     if use_all_categories:
         expected_categories = {**CATEGORY_NAMES, **CATEGORY_NAMES_OLD}
     else:
         expected_categories = category_names
-    
-    for attempt in range(max_retries):
-        try:
-            response = bedrock_runtime.converse(
-                modelId="us.anthropic.claude-3-5-sonnet-20241022-v2:0",
-                system=[{"text": get_single_mode_prompt(use_all_categories)}],
-                messages=messages,
-                inferenceConfig={
-                    "maxTokens": 1000,
-                    "temperature": 0
-                },
-            )
 
-            response_text = response['output']['message']['content'][0]['text']
-            json_output = json.loads("{" + response_text.split("}", 1)[0] + "}")
+    json_output = _call_bedrock_with_retry(
+        get_single_mode_prompt(use_all_categories), messages, cpt_code,
+        max_retries=max_retries
+    )
 
-            # Convert boolean values to integers and ensure all expected fields exist
-            results = {}
-            for category_name in expected_categories.values():
-                results[category_name] = 1 if json_output.get(category_name, False) else 0
-            
-            results['other_classification'] = 1 if json_output.get('other_classification', False) else 0
-            results['multiple_outpatient_classification'] = 1 if json_output.get('multiple_outpatient_classification', False) else 0
-            
-            logger.debug(f"CPT {cpt_code} single mode results: {results}")
-            return results
-            
-        except Exception as e:
-            error_str = str(e)
-            
-            # Handle specific AWS errors with longer delays
-            if "ServiceUnavailableException" in error_str or "Too many connections" in error_str:
-                wait_time = (2 ** attempt) + 2  # Exponential backoff starting at 3 seconds
-                logger.warning(f"Connection limit hit for CPT {cpt_code}, attempt {attempt + 1}/{max_retries}. Waiting {wait_time}s...")
-                time.sleep(wait_time)
-            elif "ThrottlingException" in error_str or "TooManyRequestsException" in error_str:
-                wait_time = (2 ** attempt) + 1  # Exponential backoff for throttling
-                logger.warning(f"Throttling detected for CPT {cpt_code}, attempt {attempt + 1}/{max_retries}. Waiting {wait_time}s...")
-                time.sleep(wait_time)
-            else:
-                # For other errors, shorter delay
-                wait_time = 1 * (attempt + 1)
-                logger.warning(f"Attempt {attempt + 1}/{max_retries} failed for CPT {cpt_code}: {e}")
-                if attempt < max_retries - 1:
-                    time.sleep(wait_time)
-            
-            if attempt == max_retries - 1:
-                logger.error(f"All {max_retries} retries failed for CPT {cpt_code}. Final error: {e}")
-                # Return null results for all expected categories
-                null_results = {}
-                for category_name in expected_categories.values():
-                    null_results[category_name] = None
-                null_results['other_classification'] = None
-                null_results['multiple_outpatient_classification'] = None
-                return null_results
+    if json_output is None:
+        null_results = {name: None for name in expected_categories.values()}
+        null_results['other_classification'] = None
+        null_results['multiple_outpatient_classification'] = None
+        return null_results
 
+    results = {}
+    for category_name in expected_categories.values():
+        results[category_name] = 1 if json_output.get(category_name, False) else 0
 
-def assess_single_mode(cpt_code, desc_long, use_all_categories=False):
-    """Single mode assessment - one API call per CPT code"""
-    return run_claude_single_mode_assessment(cpt_code, desc_long, use_all_categories)
+    results['other_classification'] = 1 if json_output.get('other_classification', False) else 0
+    results['multiple_outpatient_classification'] = 1 if json_output.get('multiple_outpatient_classification', False) else 0
+
+    logger.debug(f"CPT {cpt_code} single mode results: {results}")
+    return results
 
 
 # =================================================================
 # ROW PROCESSING FUNCTIONS
 # =================================================================
-
-# def apply_run_claude(row, mode='multi'):
-#     """Serial processing function for single rows"""
-#     try:
-#         if mode == 'single':
-#             return assess_single_mode(row['CPT Code'], row['Long'])
-#         else:
-#             return assess_all_categories(row['CPT Code'], row['Long'])
-#     except Exception as e:
-#         logger.warning(f"Error: {e}")
-#         # Return None for all expected columns (8 likelihood + 2 classification)
-#         null_results = {}
-#         for category_name in category_names.values():
-#             null_results[category_name] = None
-#         null_results['other_classification'] = None
-#         null_results['multiple_outpatient_classification'] = None
-        
-#         return null_results
 
 
 def process_single_row_fixed(row_data, mode='multi', use_all_categories=False):
@@ -481,7 +434,7 @@ def process_single_row_fixed(row_data, mode='multi', use_all_categories=False):
     try:
         logger.debug(f"Processing CPT {cpt_code} at index {index} (mode: {mode}, all_categories: {use_all_categories})")
         if mode == 'single':
-            result = assess_single_mode(cpt_code, desc_long, use_all_categories)
+            result = run_claude_single_mode_assessment(cpt_code, desc_long, use_all_categories)
         else:
             result = assess_all_categories(cpt_code, desc_long)
         logger.debug(f"Successfully processed CPT {cpt_code}")
@@ -523,15 +476,16 @@ def apply_run_claude_parallel(df, max_workers=4, progress_interval=5, request_de
     Returns:
         Dictionary with all assessment results for each row
     """
-    api_calls_per_code = 1 if mode == 'single' else 8
+    num_categories = len(CATEGORY_NAMES)
+    api_calls_per_code = 1 if mode == 'single' else num_categories
     logger.info(f"Processing {len(df)} rows with {max_workers} parallel workers (mode: {mode})...")
     if mode == 'single':
         if use_all_categories:
             logger.info(f"Each CPT code will be assessed with 1 API call (all 28 categories at once)")
         else:
-            logger.info(f"Each CPT code will be assessed with 1 API call (8 categories at once)")
+            logger.info(f"Each CPT code will be assessed with 1 API call ({num_categories} categories at once)")
     else:
-        logger.info(f"Each CPT code will be assessed against 8 categories (8 API calls per code)")
+        logger.info(f"Each CPT code will be assessed against {num_categories} categories ({num_categories} API calls per code)")
     logger.info(f"Total expected API calls: {len(df) * api_calls_per_code}")
     logger.info(f"Rate limiting: {request_delay}s delay between request submissions")
     if save_progress:
@@ -667,7 +621,7 @@ def save_partial_results_multi(df, results_dict, suffix, completed_count, s3_cli
         raise
 
 
-def save_interrupted_results_multi(original_df, suffix, s3_client):
+def save_interrupted_results_multi(original_df, suffix):
     """Save original data when processing is interrupted (multi-category version)"""
     today = datetime.now().strftime("%Y-%m-%d")
     timestamp = datetime.now().strftime("%H%M%S")
@@ -676,11 +630,10 @@ def save_interrupted_results_multi(original_df, suffix, s3_client):
     # Add empty columns to show what would have been processed
     df_save = original_df.copy()
     
-    # Add the 8 category likelihood columns
     for category_name in category_names.values():
         df_save[category_name] = None
-    
-    # Add multiple classification column
+
+    df_save['other_classification'] = None
     df_save['multiple_outpatient_classification'] = None
     df_save['processing_status'] = 'interrupted'
     
@@ -700,17 +653,15 @@ def add_group_parallel_simple(output, suffix, max_workers=4, request_delay=0.1, 
     Drop-in replacement for add_group function with parallel processing and configurable assessment mode
     Enhanced with robust error handling and partial result saving
     """
-    # Initialize S3 client outside try block to avoid UnboundLocalError
-    s3 = boto3.client('s3')
     original_output = output.copy()  # Keep original for error recovery
     
     try:
         if mode == 'single' and use_all_categories:
             api_calls_text = "1 API call per CPT code (all 28 categories)"
         elif mode == 'single':
-            api_calls_text = "1 API call per CPT code (8 categories)"
+            api_calls_text = f"1 API call per CPT code ({len(CATEGORY_NAMES)} categories)"
         else:
-            api_calls_text = "8 API calls per CPT code"
+            api_calls_text = f"{len(CATEGORY_NAMES)} API calls per CPT code"
             
         logger.info(f"Starting parallel processing of {len(output)} medical codes...")
         logger.info(f"Using {mode} mode assessment ({api_calls_text})")
@@ -746,7 +697,7 @@ def add_group_parallel_simple(output, suffix, max_workers=4, request_delay=0.1, 
     except KeyboardInterrupt:
         logger.warning("Process interrupted by user (Ctrl+C). Attempting to save partial results...")
         try:
-            save_interrupted_results_multi(original_output, suffix, s3)
+            save_interrupted_results_multi(original_output, suffix)
         except Exception as save_error:
             logger.error(f"Failed to save interrupted results: {save_error}")
         raise
@@ -772,7 +723,7 @@ def add_group_parallel_simple(output, suffix, max_workers=4, request_delay=0.1, 
             else:
                 # No partial results, save original data for manual retry
                 logger.info("No partial results found. Saving original data for retry...")
-                save_interrupted_results_multi(original_output, suffix, s3)
+                save_interrupted_results_multi(original_output, suffix)
                 
         except Exception as save_error:
             logger.error(f"Failed to save any results during error recovery: {save_error}")
@@ -821,7 +772,7 @@ def compare_single_vs_multi_modes(input_df, n_records=100, max_workers=4, reques
         logger.info(f"=== MODE COMPARISON TEST (all {n_records} records) ===")
         logger.info(f"Using all available records since dataset is smaller than requested sample size")
     
-    logger.info(f"Comparing Single Mode (1 API call per CPT) vs Multi Mode (8 API calls per CPT)")
+    logger.info(f"Comparing Single Mode (1 API call per CPT) vs Multi Mode ({len(CATEGORY_NAMES)} API calls per CPT)")
     
     # Test Single Mode
     logger.info("\n1. Testing SINGLE MODE:")
@@ -864,16 +815,17 @@ def compare_single_vs_multi_modes(input_df, n_records=100, max_workers=4, reques
         multi_df[col_name] = col_values
     
     logger.info(f"Multi mode completed in: {multi_time:.1f} seconds")
-    logger.info(f"Multi mode API calls: {n_records * 8} (8 per CPT)")
+    num_categories = len(CATEGORY_NAMES)
+    logger.info(f"Multi mode API calls: {n_records * num_categories} ({num_categories} per CPT)")
     logger.info(f"Multi mode rate: {n_records/multi_time:.1f} CPT codes/sec")
-    
+
     # Performance comparison
     speedup = multi_time / single_time if single_time > 0 else 0
-    api_efficiency = (n_records * 8) / n_records  # Should be 8
-    
+    api_efficiency = (n_records * num_categories) / n_records
+
     logger.info(f"\n=== PERFORMANCE SUMMARY ===")
     logger.info(f"Single mode: {single_time:.1f}s ({n_records} API calls)")
-    logger.info(f"Multi mode: {multi_time:.1f}s ({n_records * 8} API calls)")
+    logger.info(f"Multi mode: {multi_time:.1f}s ({n_records * num_categories} API calls)")
     logger.info(f"Speed difference: Multi mode took {speedup:.1f}x longer than single mode")
     logger.info(f"API efficiency: Multi mode used {api_efficiency:.0f}x more API calls")
     
@@ -971,7 +923,7 @@ def log_results_summary(df):
     logger.info(f"Successfully processed: {successful}/{total_processed} CPT codes")
     
     # Determine which categories to check based on what's actually in the dataframe
-    # This handles both regular mode (8 categories) and all-categories mode (28 categories)
+    # This handles both regular mode (7 categories) and all-categories mode (28 categories)
     all_possible_categories = {**CATEGORY_NAMES, **CATEGORY_NAMES_OLD}
     present_categories = [cat_name for cat_name in all_possible_categories.values() if cat_name in df.columns]
     
@@ -994,11 +946,15 @@ def log_results_summary(df):
     if all(cat in df.columns for cat in category_names.values()):
         category_counts = []
         for _, row in df.iterrows():
-            true_count = sum(1 for cat in category_names.values() if row[cat] is True)
+            true_count = sum(1 for cat in category_names.values() if row[cat] == 1)
             category_counts.append(true_count)
-        
 
-
+        distribution = {}
+        for count in category_counts:
+            distribution[count] = distribution.get(count, 0) + 1
+        logger.info(f"\nDistribution of category matches per CPT code:")
+        for num_categories in sorted(distribution.keys()):
+            logger.info(f"  {num_categories} categories: {distribution[num_categories]} codes")
 
 
 # =================================================================
@@ -1048,17 +1004,10 @@ def parse_arguments():
     )
     
     parser.add_argument(
-        '--no-save-progress',
-        action='store_true',
-        default=True,
-        help='Disable intermediate progress saving (faster but riskier)'
-    )
-    
-    parser.add_argument(
         '--mode',
         choices=['single', 'multi'],
         default='single',
-        help='Processing mode: "single" for one API call per CPT (assess all categories at once), "multi" for 8 API calls per CPT (assess each category separately, default)'
+        help='Processing mode: "single" for one API call per CPT (assess all categories at once), "multi" for one API call per category per CPT (assess each category separately)'
     )
     
     
@@ -1072,7 +1021,7 @@ def parse_arguments():
         '--all-categories',
         action='store_true',
         default=False,
-        help='Use single mode with both new (1-8) and old (9-28) categories for comprehensive assessment'
+        help='Use single mode with both new (1-7) and old (9-28) categories for comprehensive assessment'
     )
     
     return parser.parse_args()
@@ -1086,8 +1035,7 @@ if __name__ == "__main__":
     # Parse command line arguments
     args = parse_arguments()
     
-    # Determine save_progress setting
-    save_progress = not args.no_save_progress  # Default True unless explicitly disabled
+    save_progress = args.save_progress
     
     mode = getattr(args, 'mode', 'single')
     use_all_categories = getattr(args, 'all_categories', False)
@@ -1095,10 +1043,9 @@ if __name__ == "__main__":
     # Validate argument combination
     if use_all_categories and mode != 'single':
         logger.error("--all-categories can only be used with --mode single")
-        logger.error("Use: python ai_review_aws.py --mode single --all-categories")
+        logger.error(f"Use: python {os.path.basename(__file__)} --mode single --all-categories")
         exit(1)
     
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
     logger.info(f"Configuration: records={args.records}, max_workers={args.max_workers}, request_delay={args.request_delay}s")
     logger.info(f"Processing mode: {mode}")
     if use_all_categories:
@@ -1127,8 +1074,8 @@ if __name__ == "__main__":
         exit()
     
     if mode == 'multi':
-        logger.info("Using MULTI-CATEGORY assessment: 8 API calls per CPT code")
-        logger.info("Output will include 8 likelihood columns (True/False) for each category:")
+        logger.info(f"Using MULTI-CATEGORY assessment: {len(CATEGORY_NAMES)} API calls per CPT code")
+        logger.info(f"Output will include {len(CATEGORY_NAMES)} likelihood columns (True/False) for each category:")
         for category_name in category_names.values():
             logger.info(f"  - {category_name}")
         logger.info("Plus: other_classification and multiple_outpatient_classification")
@@ -1141,12 +1088,9 @@ if __name__ == "__main__":
             logger.info("Categories include both new (1-8) and old (9-28) classifications")
         else:
             logger.info("Using SINGLE API CALL assessment: 1 API call per CPT code")
-            logger.info("Each CPT code assessed against 8 categories in one API call")
-            logger.info("Output will include 8 likelihood columns + other_classification + multiple_outpatient_classification")
+            logger.info(f"Each CPT code assessed against {len(CATEGORY_NAMES)} categories in one API call")
+            logger.info(f"Output will include {len(CATEGORY_NAMES)} likelihood columns + other_classification + multiple_outpatient_classification")
         logger.info("Procedures can belong to multiple categories simultaneously")
-    
-    # Adjust max_workers recommendation based on method
-    api_calls_per_record = 1 if mode == 'single' else 8
     
     # Process records based on mode
     suffix_mode = f"{mode}_all_categories" if use_all_categories else mode
@@ -1174,6 +1118,4 @@ if __name__ == "__main__":
         )
     
     # Upload log file
-    s3_log_key = f"logs/medical_coding_processing_{timestamp}.log"
-
-    upload_to_s3_with_branch(logger.log_filename, base_path= "LOGS", logger= logger)
+    upload_to_s3_with_branch(logger.log_filename, base_path="LOGS", logger=logger)
